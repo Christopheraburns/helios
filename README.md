@@ -13,7 +13,7 @@ Helios is not an application. A host installs the libraries and decides how they
 
 ## Quickstart
 
-On a laptop with Python 3.11 or newer, in a fresh virtual environment (`python -m venv .venv && source .venv/bin/activate`), from install to a first answer takes a few minutes. Until the packages are on PyPI, install them from a checkout instead of the `pip` line (see [Installing](#installing)).
+On a laptop with Python 3.11 or newer, in a fresh virtual environment (`python -m venv .venv && source .venv/bin/activate`), from install to a first answer takes a few minutes. Until the packages are on PyPI, install them from GitHub instead of the `pip` line (see [Installing](#installing)).
 
 <!-- quickstart: CI runs this block verbatim -->
 ```sh
@@ -83,7 +83,45 @@ Each package depends on `helios-cortex` and nothing above it; [import-linter con
 
 ## Installing
 
-Once the packages are on PyPI (burndown Phase 9):
+Helios needs Python 3.11 or newer. Install it into a virtual environment.
+
+### From GitHub (until the PyPI release)
+
+The libraries aren't on PyPI yet (burndown Phase 9). PyPI does have `helios-cortex` 0.1.0 and `helios-model` 0.1.0, but they're older code, so don't let pip fetch them: name every Helios package you install from GitHub, in one command. Each is a subdirectory of the repository.
+
+With pip:
+
+```sh
+python -m venv .venv && source .venv/bin/activate
+R=git+https://github.com/Christopheraburns/helios
+pip install "helios-cortex @ $R#subdirectory=packages/helios-cortex" \
+            "helios-model @ $R#subdirectory=packages/helios-model" \
+            "helios-serve @ $R#subdirectory=packages/helios-serve" \
+            "helios-semantic @ $R#subdirectory=packages/helios-semantic"
+helios --help
+```
+
+With [uv](https://docs.astral.sh/uv/), the same list goes to `uv pip install` (`uv venv` first). In a uv project, `uv add` takes the same requirements, and they're recorded in `pyproject.toml` and the lock file.
+
+Add more packages to the same command, as you need them:
+- `"helios-cloudera @ $R#subdirectory=packages/helios-cloudera"` for Impala, Atlas and the Workbench profile;
+- `"helios-mcp @ $R#subdirectory=packages/helios-mcp"` for `helios mcp`.
+
+Extras go on helios-cortex, for example `"helios-cortex[trino,llm] @ $R#subdirectory=packages/helios-cortex"`.
+
+For a repeatable install, pin a commit (`$R@<commit>#subdirectory=...`); Horus pins one this way.
+
+### From a checkout
+
+```sh
+git clone https://github.com/Christopheraburns/helios && cd helios
+pip install ./packages/helios-cortex ./packages/helios-model ./packages/helios-serve ./packages/helios-semantic
+pip install ./packages/helios-cloudera ./packages/helios-mcp     # as needed
+```
+
+To work on Helios itself, `uv sync` instead builds `.venv` with every package editable, all the extras and the development tools ([CONTRIBUTING.md](CONTRIBUTING.md)).
+
+### From PyPI (once released)
 
 ```sh
 pip install helios-semantic                     # DuckDB and SQLite, on a laptop
@@ -92,14 +130,7 @@ pip install "helios-semantic[cloudera,llm]"     # Impala and Atlas, and an LLM t
 pip install helios-mcp                          # a local MCP server for your coding agent
 ```
 
-Until then, install them from a checkout of this repository:
-
-```sh
-pip install ./packages/helios-cortex ./packages/helios-model ./packages/helios-serve ./packages/helios-semantic
-pip install ./packages/helios-cloudera ./packages/helios-mcp     # as needed
-```
-
-The extras are `cloudera`, `llm`, `mcp`, `postgres`, `trino`, `s3`, `azure`, `gcs`, `ozone`, `ontology` and `all`; see [helios-semantic's README](packages/helios-semantic/README.md).
+helios-semantic's extras are `cloudera`, `llm`, `mcp`, `postgres`, `trino`, `s3`, `azure`, `gcs`, `ozone`, `ontology` and `all`. See [helios-semantic's README](packages/helios-semantic/README.md).
 
 ## Engines
 
@@ -112,7 +143,7 @@ Helios compiles each query to one SQL AST and transpiles it to the engine's dial
 | **Impala** (Cloudera) | `impala` | the `cloudera` extra | `service`, `impersonate`, `token` |
 | **Any SQLAlchemy database** (Postgres, Snowflake, BigQuery, Databricks, MySQL, SQLite…) | `sqlalchemy` | the database's driver (`postgres` extra for Postgres) | `service` |
 
-The identity mode decides who runs a query (see [Who runs the queries](#using-it)):
+The identity mode decides who runs a query (see [Who runs the queries](#asking-questions)):
 
 - `service` runs every query as the configured user.
 - `impersonate` signs in as the service user and asks the engine to run the session as the caller.
@@ -148,16 +179,46 @@ engine = "duckdb"
 path = "warehouse.duckdb"
 ```
 
-`helios init --sample` (the [Quickstart](#quickstart)) builds a sample instead: the TPC-DS store-sales star in `warehouse.duckdb`, 60,000 sales lines over 1998–2002, the same every time, with its model published as `tpcds`. On your own warehouse, build a model, then publish it:
+`helios init --sample` (the [Quickstart](#quickstart)) builds a sample instead: the TPC-DS store-sales star in `warehouse.duckdb`, 60,000 sales lines over 1998–2002, the same every time, with its model published as `tpcds`.
+
+### A model of your own warehouse
+
+Point the `default` connection at your warehouse, then work through the stages. Each stage reads the latest run unless `--run` names another.
 
 ```sh
-helios init
+helios init                                               # a starter helios.toml; edit its connection
+helios source add warehouse --connection default          # the data source to harvest
 helios harvest --source warehouse --database shop --model shop
-helios profile && helios propose          # propose needs [llm]
-helios publish --accept-pending
+helios profile                                            # column statistics, keys, verified joins
+helios propose                                            # the LLM drafts the model; needs an [llm] section
+helios proposal show --out PROPOSAL.md                    # review: every element, its confidence and rationale
+helios publish --review review.json --as alice            # publish with your decisions
+helios model export shop --out shop.ossie.yaml            # the published model, as Ossie YAML
 ```
 
-Ask it questions from Python:
+Notes on the stages:
+- **Harvest one table, or several.** `--table DB.TABLE` (repeatable) limits `harvest` and `propose` to those tables.
+- **Keep the review with the model.** `proposal show --format json` gives the decisions to edit, and `publish --review` applies a file you keep in version control. To accept everything the LLM didn't reject, use `--accept-pending`; to accept everything above a confidence, `--min-confidence 0.8`.
+- **Ship a model as files.** `model export` writes a published model as Ossie YAML. A host can ship that file as product content and publish it on each install.
+
+### The LLM
+
+`propose` and `helios eval` need an LLM: the `llm` extra and an `[llm]` section.
+
+```toml
+[llm]
+provider = "mistral"            # anthropic, mistral, or openai (any OpenAI-compatible endpoint)
+model = "mistral-large-latest"
+base_url = "https://inference.internal/v1"   # optional: your own endpoint
+max_tokens = 16000              # the default; reasoning models spend part of it thinking
+reasoning_effort = "low"        # optional, for reasoning models (low, medium, high)
+```
+
+Keep the API key in the environment: `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY` or `HELIOS_LLM__API_KEY`.
+
+### Asking questions
+
+From Python:
 
 ```python
 from helios_semantic import Helios
@@ -171,7 +232,9 @@ Or let a coding agent ask them: `helios mcp --print-config claude-code` prints t
 
 **Who runs the queries.** A program with no caller runs queries with the credentials it was configured with. That suits a laptop, a notebook or `helios mcp`. A host serving several people passes each request's `Caller`, and the warehouse runs the query as that person and enforces their permissions. Daedalus does this for shared deployments, and helios-serve's README shows it.
 
-**On Cloudera AI Workbench**, install `helios-semantic[cloudera]` into the project's runtime and run `helios --profile workbench`. The profile reads the Workbench and Cloudera variables (`IMPALA_HOST`, `WORKLOAD_USER`, `ATLAS_*`, `INFERENCE_*`) into the settings; see [helios-cloudera's README](packages/helios-cloudera/README.md).
+### On Cloudera AI Workbench
+
+Install `helios-semantic[cloudera]` into the project's runtime and run `helios --profile workbench`. The profile reads the Workbench and Cloudera variables (`IMPALA_HOST`, `WORKLOAD_USER`, `ATLAS_*`, `INFERENCE_*`) into the settings; see [helios-cloudera's README](packages/helios-cloudera/README.md).
 
 ## The ontology
 
