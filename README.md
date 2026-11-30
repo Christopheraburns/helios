@@ -77,7 +77,7 @@ Helios extracts and structures them. Answering a question then becomes a lookup 
 | [`helios-model`](packages/helios-model) | Model discovery: harvest, profile, propose, review and publish (`helios harvest`, `profile`, `propose`, `publish`). |
 | [`helios-serve`](packages/helios-serve) | The tools as plain functions, and their registry (`helios.tools`): `list_models`, `describe_model`, `search_semantics`, `describe`, `compile_query`, `run_query` and `explain_lineage`. Also `health`, and the evaluation behind `helios eval`. |
 | [`helios-mcp`](packages/helios-mcp) | The tools over MCP on stdio, for one developer's local agent: `helios mcp`, plus `helios mcp --print-config claude-code\|cursor\|goose\|vibe`. It is local, single-user and unauthenticated. |
-| [`helios-cloudera`](packages/helios-cloudera) | The Cloudera plugins: the Impala engine (with `impersonate` and `token` identity modes), the Atlas catalog and glossary, and the Cloudera AI Workbench settings profile. |
+| [`helios-cloudera`](packages/helios-cloudera) | The Cloudera plugins: the Impala engine (all three identity modes), the Atlas catalog and glossary, and the Cloudera AI Workbench settings profile. |
 
 Each package depends on `helios-cortex` and nothing above it; [import-linter contracts](pyproject.toml) keep it that way. A package's plugins register through entry points: `helios.engines`, `helios.catalogs`, `helios.profiles`, `helios.commands` and `helios.tools`. Installing a package adds its engines, commands and tools; nothing else needs configuring.
 
@@ -87,6 +87,7 @@ Once the packages are on PyPI (burndown Phase 9):
 
 ```sh
 pip install helios-semantic                     # DuckDB and SQLite, on a laptop
+pip install "helios-semantic[trino,llm]"        # Trino, and an LLM to propose models
 pip install "helios-semantic[cloudera,llm]"     # Impala and Atlas, and an LLM to propose models
 pip install helios-mcp                          # a local MCP server for your coding agent
 ```
@@ -99,6 +100,41 @@ pip install ./packages/helios-cloudera ./packages/helios-mcp     # as needed
 ```
 
 The extras are `cloudera`, `llm`, `mcp`, `postgres`, `trino`, `s3`, `azure`, `gcs`, `ozone`, `ontology` and `all`; see [helios-semantic's README](packages/helios-semantic/README.md).
+
+## Engines
+
+Helios compiles each query to one SQL AST and transpiles it to the engine's dialect, so a published model runs on any of these. Each is a plugin; the install line adds it, and `engine = "..."` in a connection picks it.
+
+| Engine | `engine =` | Install | Identity modes |
+|---|---|---|---|
+| **DuckDB** | `duckdb` | built in | `service` |
+| **Trino** | `trino` | the `trino` extra | `service`, `impersonate`, `token` |
+| **Impala** (Cloudera) | `impala` | the `cloudera` extra | `service`, `impersonate`, `token` |
+| **Any SQLAlchemy database** (Postgres, Snowflake, BigQuery, Databricks, MySQL, SQLite…) | `sqlalchemy` | the database's driver (`postgres` extra for Postgres) | `service` |
+
+The identity mode decides who runs a query (see [Who runs the queries](#using-it)):
+
+- `service` runs every query as the configured user.
+- `impersonate` signs in as the service user and asks the engine to run the session as the caller.
+- `token` passes the caller's own token, and needs no service user.
+
+Use the native Trino or Impala engine, rather than SQLAlchemy, to run queries as the person asking.
+
+```toml
+[connections.lake]
+engine = "trino"
+host = "trino.example.com"
+catalog = "iceberg"
+schema = "sales"
+identity = "impersonate"
+user = "helios"                # the service user; the password comes from HELIOS_CONNECTIONS__LAKE__PASSWORD
+
+[connections.warehouse]
+engine = "sqlalchemy"
+url = "postgresql+psycopg://helios@db.example.com/sales"
+```
+
+Other engines are plugins: a package that registers a `helios.engines` entry point adds one (see [CONTRACTS.md](packages/helios-cortex/CONTRACTS.md)). The Impala settings are in [helios-cloudera's README](packages/helios-cloudera/README.md).
 
 ## Using it
 
