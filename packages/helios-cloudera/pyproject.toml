@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "helios-cloudera"
-version = "0.2.0"
+version = "0.3.0"
 description = "Helios plugins for Cloudera: the Impala engine and the Atlas catalog"
 readme = "README.md"
 authors = [{name = "Helios Team"}]
@@ -24,7 +24,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "helios-cortex>=0.2.0",
+    "helios-cortex>=0.3.0",
     "impyla>=0.20.0",
     "pydantic-settings>=2.6",
     "requests>=2.32.0",

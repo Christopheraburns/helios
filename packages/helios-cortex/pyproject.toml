@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "helios-cortex"
-version = "0.2.0"
+version = "0.3.0"
 description = "Helios core: shared semantic query and data governance layer"
 readme = "README.md"
 authors = [{name = "Helios Team"}]

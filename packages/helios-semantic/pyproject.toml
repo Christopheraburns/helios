@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "helios-semantic"
-version = "0.2.0"
+version = "0.3.0"
 description = "Helios: build semantic models of your data and query them; the package a developer installs"
 readme = "README.md"
 authors = [{name = "Helios Team"}]
@@ -26,9 +26,9 @@ classifiers = [
 # The Helios libraries a developer needs on a laptop. The `helios` command comes with
 # helios-cortex; helios-model adds harvest/profile/propose/publish, helios-serve eval.
 dependencies = [
-    "helios-cortex>=0.2.0",
-    "helios-model>=0.2.0",
-    "helios-serve>=0.2.0",
+    "helios-cortex>=0.3.0",
+    "helios-model>=0.3.0",
+    "helios-serve>=0.3.0",
 ]
 
 [project.urls]
@@ -39,21 +39,21 @@ Issues = "https://github.com/christopheraburns/helios/issues"
 
 [project.optional-dependencies]
 # Cloudera: the Impala engine, the Atlas catalog and the Workbench settings profile.
-cloudera = ["helios-cloudera>=0.2.0"]
+cloudera = ["helios-cloudera>=0.3.0"]
 # An LLM provider, to propose models and run evaluations.
-llm = ["helios-cortex[llm]>=0.2.0", "helios-serve[eval]>=0.2.0"]
+llm = ["helios-cortex[llm]>=0.3.0", "helios-serve[eval]>=0.3.0"]
 # Databases and engines beyond DuckDB and SQLite.
-postgres = ["helios-cortex[postgres]>=0.2.0"]
-trino = ["helios-cortex[trino]>=0.2.0"]
+postgres = ["helios-cortex[postgres]>=0.3.0"]
+trino = ["helios-cortex[trino]>=0.3.0"]
 # Object storage for published models.
-s3 = ["helios-cortex[s3]>=0.2.0"]
-azure = ["helios-cortex[azure]>=0.2.0"]
-gcs = ["helios-cortex[gcs]>=0.2.0"]
-ozone = ["helios-cortex[ozone]>=0.2.0"]
+s3 = ["helios-cortex[s3]>=0.3.0"]
+azure = ["helios-cortex[azure]>=0.3.0"]
+gcs = ["helios-cortex[gcs]>=0.3.0"]
+ozone = ["helios-cortex[ozone]>=0.3.0"]
 # LinkML ontology parsing.
-ontology = ["helios-cortex[ontology]>=0.2.0"]
+ontology = ["helios-cortex[ontology]>=0.3.0"]
 # helios mcp: the tools over MCP on stdio, for one developer's local agent.
-mcp = ["helios-mcp>=0.2.0"]
+mcp = ["helios-mcp>=0.3.0"]
 # Everything above.
 all = ["helios-semantic[cloudera,llm,mcp,postgres,trino,s3,azure,gcs,ozone,ontology]"]
 

@@ -1745,7 +1745,7 @@ wheels = [
 
 [[package]]
 name = "helios-cloudera"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/helios-cloudera" }
 dependencies = [
     { name = "helios-cortex" },
@@ -1764,7 +1764,7 @@ requires-dist = [
 
 [[package]]
 name = "helios-cortex"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/helios-cortex" }
 dependencies = [
     { name = "alembic" },
@@ -1840,7 +1840,7 @@ provides-extras = ["llm", "ontology", "postgres", "trino", "s3", "azure", "gcs",
 
 [[package]]
 name = "helios-mcp"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/helios-mcp" }
 dependencies = [
     { name = "helios-serve" },
@@ -1859,7 +1859,7 @@ requires-dist = [
 
 [[package]]
 name = "helios-model"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/helios-model" }
 dependencies = [
     { name = "helios-cortex" },
@@ -1870,7 +1870,7 @@ requires-dist = [{ name = "helios-cortex", editable = "packages/helios-cortex" }
 
 [[package]]
 name = "helios-semantic"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/helios-semantic" }
 dependencies = [
     { name = "helios-cortex" },
@@ -1939,7 +1939,7 @@ provides-extras = ["cloudera", "llm", "postgres", "trino", "s3", "azure", "gcs",
 
 [[package]]
 name = "helios-serve"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/helios-serve" }
 dependencies = [
     { name = "helios-cortex" },
