@@ -79,19 +79,38 @@ Pass `--refresh`: uv caches wheels by version, so a rebuilt wheel with an unchan
 | `quickstart` | the README's quickstart blocks (marked `<!-- quickstart -->`) run verbatim by `scripts/run_quickstart.py` in a fresh virtual environment, within five minutes; until 9.5 publishes the packages, this checkout's wheels are installed first |
 | `trino`, `storage` | the Trino engine against a real coordinator; the registry on Postgres and artifacts on S3 (moto) |
 | `cloudera-live` | nightly (and on demand): helios-cloudera's Impala engine against a real warehouse holding TPC-DS, from the `HELIOS_TEST_IMPALA*` secrets (it fails if they are missing). Like `trino` for the Trino engine, it is one plugin's live test; Helios itself is tested on DuckDB, and a new warehouse plugin adds its own live job |
-| `publish` | on a `helios-<package>/vX.Y.Z` tag, once the package and integration jobs pass: checks the version against the package's `pyproject.toml`, builds that package and uploads it to the internal index |
+| `publish` | on a `helios-<package>/vX.Y.Z` tag, once the package and integration jobs pass: checks the version against the package's `pyproject.toml`, builds that package and uploads it to PyPI by trusted publishing (no token), and to the internal index when its secrets are set |
+| `rehearse` | on demand (Run workflow, with `testpypi` set to a package or `all`): builds from the chosen branch and uploads to TestPyPI; nothing is tagged |
 
 `helios-ds-gen.yml` tests the Helios-DS generator. [`.github/CODEOWNERS`](.github/CODEOWNERS) names who reviews each package.
 
 ## Releasing a package
 
-Each package is versioned and released on its own. Bump `version` in its `pyproject.toml`, merge, then tag the merge commit with the package and version:
+Each package is versioned and released on its own, or all six together. `scripts/release.py` bumps the version, updates `uv.lock`, commits and tags; pushing the tag is what publishes:
 
 ```bash
-git tag helios-serve/v0.2.0 && git push origin helios-serve/v0.2.0
+uv run python scripts/release.py helios-serve 0.2.1 --dry-run   # what would change
+uv run python scripts/release.py helios-serve 0.2.1 --push      # one package
+uv run python scripts/release.py all 0.3.0 --push               # all six, each requiring the others at >=0.3.0
 ```
 
-A tag whose version doesn't match the package's `pyproject.toml`, or that names no package, fails the `publish` job and uploads nothing.
+Without `--push` it stops after the local commit and tags, and prints the push commands. For one package, `--require` also raises the other packages' requirement on it; use it when they rely on something new in it, and release them too. Tags are pushed dependencies first (`helios-cortex` … `helios-semantic`), one run of the workflow each.
+
+The tag `helios-<package>/vX.Y.Z` starts the `publish` job: the tests run, the package is built and uploaded to PyPI. A tag whose version doesn't match the package's `pyproject.toml`, or that names no package, fails the job and uploads nothing. A re-run skips files PyPI already has.
+
+**A version on PyPI is permanent.** It can be yanked but never replaced, and its number can't be used again. So the script refuses a version that isn't above the current one, an existing tag, uncommitted changes and any branch but `main`; a mistake found after publishing is fixed by the next version. Rehearse a first release, or a change to the packaging, on TestPyPI: Actions → helios → Run workflow, `testpypi` = a package or `all`.
+
+### One-time setup on PyPI (the account owner)
+
+PyPI accepts uploads from this repository's workflow without a stored token (trusted publishing). For each of the six projects, on pypi.org: *Publishing* → *Add a new publisher* → GitHub, with
+
+| Field | Value |
+|---|---|
+| Owner / Repository | `Christopheraburns` / `helios` |
+| Workflow name | `helios.yml` |
+| Environment name | `pypi` |
+
+A project that doesn't exist yet (`helios-serve`, `helios-semantic`, `helios-mcp`, `helios-cloudera`) is added as a *pending publisher* from the account's Publishing page; the first upload creates it. `helios-cortex` and `helios-model` exist (0.1.0, older code), so they are configured on their own project pages, and the first release from here is above 0.1.0. For rehearsals, do the same on test.pypi.org with the environment name `testpypi`. In the GitHub repository, create the environments `pypi` and `testpypi` (Settings → Environments); adding a required reviewer to `pypi` makes every publish wait for an approval.
 
 What a release must keep true (`tests/integration/test_integration_release_metadata.py` checks it, and each `package` job runs `twine check --strict`):
 

@@ -12,6 +12,11 @@ on:
   schedule:
     - cron: "17 5 * * *"           # nightly: everything, plus the plugins' live jobs
   workflow_dispatch:
+    inputs:
+      testpypi:
+        description: "Rehearse a release: upload this package (helios-serve), or all, to TestPyPI"
+        required: false
+        default: ""
 
 concurrency:
   group: helios-${{ github.ref }}
@@ -212,13 +217,23 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest -q -rs packages/helios-cloudera/tests/test_impala_live.py
 
-  # A tag helios-<package>/vX.Y.Z builds that package and uploads it to the internal
-  # index, once every package job and the integration suite pass. PyPI is burndown 9.5.
-  # Needs repository secrets HELIOS_INDEX_URL and HELIOS_INDEX_TOKEN.
+  # A tag helios-<package>/vX.Y.Z (scripts/release.py makes and pushes it) builds that
+  # package and uploads it to PyPI, once every package job and the integration suite pass.
+  # PyPI trusts this workflow (trusted publishing, no token): each package's PyPI project
+  # names this repository, the workflow helios.yml and the environment pypi as its publisher.
+  # A version on PyPI is permanent; --check-url makes a re-run skip what is already there.
+  # The internal index (for air-gapped customers) also gets the files when the repository
+  # secrets HELIOS_INDEX_URL and HELIOS_INDEX_TOKEN are set.
   publish:
     if: startsWith(github.ref, 'refs/tags/helios-')
     needs: [package, integration]
     runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write            # the short-lived token PyPI exchanges for an upload token
+      contents: read
+    env:
+      HELIOS_INDEX_URL: ${{ secrets.HELIOS_INDEX_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -234,7 +249,39 @@ jobs:
           test "$tag" = "$version" || { echo "tag $tag != $package $version"; exit 1; }
           echo "package=$package" >> "$GITHUB_OUTPUT"
       - run: uv build --package "${{ steps.tag.outputs.package }}" --out-dir dist
-      - run: uv publish --publish-url "$HELIOS_INDEX_URL" --token "$HELIOS_INDEX_TOKEN" dist/*
+      - name: Upload to PyPI
+        run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*
+      - name: Upload to the internal index (when configured)
+        if: env.HELIOS_INDEX_URL != ''
+        run: uv publish --publish-url "$HELIOS_INDEX_URL" --token "$HELIOS_INDEX_TOKEN" dist/*
         env:
-          HELIOS_INDEX_URL: ${{ secrets.HELIOS_INDEX_URL }}
           HELIOS_INDEX_TOKEN: ${{ secrets.HELIOS_INDEX_TOKEN }}
+
+  # A rehearsal: Actions > helios > Run workflow, with `testpypi` set to a package or `all`.
+  # Builds from the chosen branch and uploads to TestPyPI (trusted publishing again: each
+  # TestPyPI project names helios.yml and the environment testpypi). Nothing is tagged.
+  # TestPyPI versions are permanent too, so rehearse a version once.
+  rehearse:
+    if: github.event_name == 'workflow_dispatch' && inputs.testpypi != ''
+    needs: [package, integration]
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Build the package, or all of them
+        env:
+          WANTED: ${{ inputs.testpypi }}
+        run: |
+          if [ "$WANTED" = "all" ]; then packages="$(ls packages)"; else packages="$WANTED"; fi
+          for package in $packages; do
+            test -f "packages/$package/pyproject.toml" || { echo "no package $package"; exit 1; }
+            uv build --package "$package" --out-dir dist
+          done
+      - name: Upload to TestPyPI
+        run: uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/ dist/*
