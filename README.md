@@ -13,7 +13,7 @@ Helios is not an application. A host installs the libraries and decides how they
 
 ## Quickstart
 
-On a laptop with Python 3.11 or newer, in a fresh virtual environment (`python -m venv .venv && source .venv/bin/activate`), from install to a first answer takes a few minutes. Until the packages are on PyPI, install them from GitHub instead of the `pip` line (see [Installing](#installing)).
+On a laptop with Python 3.11 or newer, in a fresh virtual environment (`python -m venv .venv && source .venv/bin/activate`), from install to a first answer takes a few minutes.
 
 <!-- quickstart: CI runs this block verbatim -->
 ```sh
@@ -83,45 +83,7 @@ Each package depends on `helios-cortex` and nothing above it; [import-linter con
 
 ## Installing
 
-Helios needs Python 3.11 or newer. Install it into a virtual environment.
-
-### From GitHub (until the PyPI release)
-
-The libraries aren't on PyPI yet (burndown Phase 9). PyPI does have `helios-cortex` 0.1.0 and `helios-model` 0.1.0, but they're older code, so don't let pip fetch them: name every Helios package you install from GitHub, in one command. Each is a subdirectory of the repository.
-
-With pip:
-
-```sh
-python -m venv .venv && source .venv/bin/activate
-R=git+https://github.com/Christopheraburns/helios
-pip install "helios-cortex @ $R#subdirectory=packages/helios-cortex" \
-            "helios-model @ $R#subdirectory=packages/helios-model" \
-            "helios-serve @ $R#subdirectory=packages/helios-serve" \
-            "helios-semantic @ $R#subdirectory=packages/helios-semantic"
-helios --help
-```
-
-With [uv](https://docs.astral.sh/uv/), the same list goes to `uv pip install` (`uv venv` first). In a uv project, `uv add` takes the same requirements, and they're recorded in `pyproject.toml` and the lock file.
-
-Add more packages to the same command, as you need them:
-- `"helios-cloudera @ $R#subdirectory=packages/helios-cloudera"` for Impala, Atlas and the Workbench profile;
-- `"helios-mcp @ $R#subdirectory=packages/helios-mcp"` for `helios mcp`.
-
-Extras go on helios-cortex, for example `"helios-cortex[trino,llm] @ $R#subdirectory=packages/helios-cortex"`.
-
-For a repeatable install, pin a commit (`$R@<commit>#subdirectory=...`); Horus pins one this way.
-
-### From a checkout
-
-```sh
-git clone https://github.com/Christopheraburns/helios && cd helios
-pip install ./packages/helios-cortex ./packages/helios-model ./packages/helios-serve ./packages/helios-semantic
-pip install ./packages/helios-cloudera ./packages/helios-mcp     # as needed
-```
-
-To work on Helios itself, `uv sync` instead builds `.venv` with every package editable, all the extras and the development tools ([CONTRIBUTING.md](CONTRIBUTING.md)).
-
-### From PyPI (once released)
+Helios needs Python 3.11 or newer. Install it into a virtual environment, from PyPI:
 
 ```sh
 pip install helios-semantic                     # DuckDB and SQLite, on a laptop
@@ -130,7 +92,32 @@ pip install "helios-semantic[cloudera,llm]"     # Impala and Atlas, and an LLM t
 pip install helios-mcp                          # a local MCP server for your coding agent
 ```
 
-helios-semantic's extras are `cloudera`, `llm`, `mcp`, `postgres`, `trino`, `s3`, `azure`, `gcs`, `ozone`, `ontology` and `all`. See [helios-semantic's README](packages/helios-semantic/README.md).
+With [uv](https://docs.astral.sh/uv/), `uv pip install` takes the same arguments, and `uv add helios-semantic` records it in a uv project.
+
+helios-semantic's extras are `cloudera`, `llm`, `mcp`, `postgres`, `trino`, `s3`, `azure`, `gcs`, `ozone`, `ontology` and `all`. See [helios-semantic's README](packages/helios-semantic/README.md). The packages are versioned and released on their own; PyPI's `helios-cortex` and `helios-model` 0.1.0 are older code that nothing here installs.
+
+### Unreleased changes, from GitHub
+
+To try what's on `main` before it's released, install from the repository. Name every Helios package you need in one command, so pip doesn't take the released ones:
+
+```sh
+R=git+https://github.com/Christopheraburns/helios
+pip install "helios-cortex @ $R#subdirectory=packages/helios-cortex" \
+            "helios-model @ $R#subdirectory=packages/helios-model" \
+            "helios-serve @ $R#subdirectory=packages/helios-serve" \
+            "helios-semantic @ $R#subdirectory=packages/helios-semantic"
+```
+
+Add `helios-cloudera` or `helios-mcp` the same way, and pin a commit with `$R@<commit>#subdirectory=...`.
+
+### From a checkout
+
+```sh
+git clone https://github.com/Christopheraburns/helios && cd helios
+pip install ./packages/helios-cortex ./packages/helios-model ./packages/helios-serve ./packages/helios-semantic
+```
+
+To work on Helios itself, `uv sync` instead builds `.venv` with every package editable, all the extras and the development tools ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Engines
 

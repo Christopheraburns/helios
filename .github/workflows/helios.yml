@@ -101,10 +101,9 @@ jobs:
       - run: uv run pytest -q -rs tests/integration apps/helios/tests
 
   # The README's quickstart, verbatim (burndown 9.2): the marked blocks run as written, in
-  # a fresh virtual environment and an empty directory, within five minutes. Until the
-  # packages are on PyPI (9.5), this checkout's wheels are installed into the environment
-  # first, so the quickstart's `pip install helios-semantic` finds them in place; once
-  # they are published, that step goes and the same commands install from PyPI.
+  # a fresh virtual environment and an empty directory, within five minutes. Its
+  # `pip install helios-semantic` installs from PyPI (9.5), so this checks what a reader
+  # gets: the README against the released packages, not this checkout's code.
   quickstart:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -113,13 +112,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v6
-      - name: Build this checkout's wheels (until 9.5 publishes them)
-        run: for p in helios-cortex helios-model helios-serve helios-semantic; do uv build --package "$p" --wheel --out-dir "$RUNNER_TEMP/dist"; done
       - name: A fresh virtual environment, as the quickstart asks
-        run: |
-          python -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install "$RUNNER_TEMP"/dist/*.whl
+        run: python -m venv "$RUNNER_TEMP/venv"
       - name: The quickstart, verbatim
         run: |
           source "$RUNNER_TEMP/venv/bin/activate"
