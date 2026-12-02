@@ -12,12 +12,28 @@ import helios_semantic
 
 PACKAGES = Path(__file__).resolve().parents[2]
 PROJECT = tomllib.loads((PACKAGES / "helios-semantic" / "pyproject.toml").read_text())["project"]
-BOUND = ">=0.2.0"   # every Helios requirement: 0.1.0 of helios-cortex and helios-model on PyPI is older code (9.4)
+FLOOR = (0, 2, 0)   # every Helios requirement's lower bound: 0.1.0 of helios-cortex and helios-model on PyPI is older code (9.4)
+
+
+def version_of(package):
+    return tomllib.loads((PACKAGES / package / "pyproject.toml").read_text())["project"]["version"]
+
+
+def numbers(version):
+    return tuple(int(n) for n in re.match(r"\d+\.\d+\.\d+", version).group(0).split("."))
+
+
+def bounded(package, bound):
+    """A Helios requirement's bound is at least FLOOR and no higher than the package as it is here
+    (scripts/release.py raises it on a release; a test never pins the number)."""
+    return bound is not None and FLOOR <= numbers(bound.removeprefix(">=")) <= numbers(version_of(package))
 
 
 def test_the_package_reports_its_version_and_installs_the_libraries():
     assert helios_semantic.__version__ == PROJECT["version"]
-    assert PROJECT["dependencies"] == [f"helios-{p}{BOUND}" for p in ("cortex", "model", "serve")]
+    found = [re.fullmatch(r"([a-z-]+)(>=[0-9.]+)", r).groups() for r in PROJECT["dependencies"]]
+    assert [package for package, _ in found] == ["helios-cortex", "helios-model", "helios-serve"]
+    assert all(bounded(package, bound) for package, bound in found), PROJECT["dependencies"]
 
 
 def test_each_extra_names_an_extra_its_package_declares():
@@ -29,7 +45,7 @@ def test_each_extra_names_an_extra_its_package_declares():
             if package == "helios-semantic":
                 assert name == "all" and set(wanted.split(",")) == set(extras) - {"all"}
                 continue
-            assert (PACKAGES / package).is_dir() and bound == BOUND, requirement
+            assert (PACKAGES / package).is_dir() and bounded(package, bound), requirement
             if wanted:
                 declared = tomllib.loads((PACKAGES / package / "pyproject.toml").read_text())["project"]
                 assert set(wanted.split(",")) <= set(declared["optional-dependencies"]), requirement

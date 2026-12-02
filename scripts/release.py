@@ -9,7 +9,7 @@ Pushing the tag `helios-<package>/vX.Y.Z` is what publishes: the `publish` job o
 .github/workflows/helios.yml runs the tests, builds that package and uploads it to PyPI.
 A version on PyPI is permanent (it can be yanked, never replaced), so the script refuses a
 version that is not above the current one, a tag that exists, a dirty working tree and any
-branch but main. Without --push it stops after the local commit and tags, which
+branch but main, and runs the packaging tests on the bumped files before it commits. Without --push it stops after the local commit and tags, which
 `git reset --hard HEAD~1` and `git tag -d` undo.
 
 `all` releases the six packages together and raises every Helios requirement between them
@@ -30,6 +30,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Dependencies first: a package is tagged after everything it requires.
 ORDER = ("helios-cortex", "helios-model", "helios-serve", "helios-cloudera", "helios-mcp", "helios-semantic")
+# Run on the bumped files before anything is committed: every package's own packaging test
+# (versions, requirements, extras) and the release metadata. CI runs the full suite on the tag.
+RELEASE_CHECKS = ("packages/helios-model/tests/test_model_package.py",
+                  "packages/helios-serve/tests/test_serve_package.py", "packages/helios-mcp/tests/test_mcp_package.py",
+                  "packages/helios-semantic/tests/test_semantic_package.py", "tests/integration/test_integration_release_metadata.py")
 # X.Y.Z, optionally a pre-release (0.3.0rc1) or development release (0.3.0.dev2).
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?$")
 
@@ -116,7 +121,7 @@ def check_repository(packages: list[str], version: str, root: Path = ROOT) -> No
 
 
 def release(target: str, version: str, *, require: bool = False, push: bool = False, dry_run: bool = False,
-            root: Path = ROOT, log=print) -> list[str]:
+            check: bool = True, root: Path = ROOT, log=print) -> list[str]:
     """Bump, lock, commit and tag; push when asked. Returns the tags, in the order they are pushed."""
     packages, changes = plan(target, version, require=require, root=root)
     tags = [tag_of(package, version) for package in packages]
@@ -132,6 +137,13 @@ def release(target: str, version: str, *, require: bool = False, push: bool = Fa
     if lock.returncode:
         git("checkout", "--", *[str(p) for p in changes], root=root)
         raise ReleaseError(f"uv lock failed, nothing committed: {lock.stderr.strip()[-400:]}")
+    if check:   # the tests that read versions and requirements: a bump that breaks them is never tagged
+        log("running the release checks (packaging tests)")
+        tests = subprocess.run(["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", *RELEASE_CHECKS], cwd=root,
+                               capture_output=True, text=True)
+        if tests.returncode:
+            git("checkout", "--", "uv.lock", *[str(p) for p in changes], root=root)
+            raise ReleaseError("the release checks failed, nothing committed:\n" + tests.stdout.strip()[-1500:])
     what = f"all packages {version}" if target == "all" else f"{target} {version}"
     git("add", "uv.lock", *[str(p) for p in changes], root=root)
     git("commit", "-m", f"Release {what}", root=root)
@@ -156,9 +168,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require", action="store_true", help="raise the other packages' requirement on this one to the new version")
     parser.add_argument("--push", action="store_true", help="push main and the tags, which publishes")
     parser.add_argument("--dry-run", action="store_true", help="say what would change and change nothing")
+    parser.add_argument("--no-check", action="store_true", help="skip the packaging tests before committing")
     options = parser.parse_args(argv)
     try:
-        release(options.package, options.version, require=options.require, push=options.push, dry_run=options.dry_run)
+        release(options.package, options.version, require=options.require, push=options.push, dry_run=options.dry_run,
+                check=not options.no_check)
     except ReleaseError as exc:
         print(f"release: {exc}", file=sys.stderr)
         return 1
