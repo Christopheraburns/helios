@@ -3,6 +3,10 @@
 Helios plugins for Cloudera Data Platform. Install it next to helios-cortex and
 name the plugins in your settings:
 
+```sh
+pip install helios-cloudera                     # or helios-semantic[cloudera]
+```
+
 ```toml
 [connections.default]
 engine = "impala"

@@ -2,6 +2,14 @@
 
 **Semantic models of your warehouse, and governed answers from them.**
 
+[![PyPI](https://img.shields.io/pypi/v/helios-semantic?label=helios-semantic)](https://pypi.org/project/helios-semantic/)
+[![Python](https://img.shields.io/pypi/pyversions/helios-semantic)](https://pypi.org/project/helios-semantic/)
+[![License](https://img.shields.io/pypi/l/helios-semantic)](https://pypi.org/project/helios-semantic/)
+
+```sh
+pip install helios-semantic
+```
+
 Helios is a set of Python libraries. It inspects a warehouse, proposes a semantic model of it, and answers questions through that model. The model covers datasets, fields, metrics and relationships, in the open [Apache Ossie](https://github.com/apache/ossie) format, and a person reviews it before it is published. To answer a question, Helios compiles the metrics and dimensions asked for into SQL for your engine. It then runs that SQL as the person asking, so the warehouse's own permissions apply.
 
 Helios is not an application. A host installs the libraries and decides how they are served:
@@ -70,14 +78,16 @@ Helios extracts and structures them. Answering a question then becomes a lookup 
 
 ## The libraries
 
-| Package | What it is |
-|---|---|
-| [`helios-semantic`](packages/helios-semantic) | **The one to install.** The `Helios` facade over the libraries below, and the extras. |
-| [`helios-cortex`](packages/helios-cortex) | The kernel, with no Cloudera dependency: settings (`helios.toml`), the Ossie model, the compiler, engines (DuckDB, SQLAlchemy, Trino), the model registry (SQLite, Postgres), the artifact store (local or object storage), the ontology, the LLM client, the plugin system and the `helios` command. Its stability promises are in [CONTRACTS.md](packages/helios-cortex/CONTRACTS.md). |
-| [`helios-model`](packages/helios-model) | Model discovery: harvest, profile, propose, review and publish (`helios harvest`, `profile`, `propose`, `publish`). |
-| [`helios-serve`](packages/helios-serve) | The tools as plain functions, and their registry (`helios.tools`): `list_models`, `describe_model`, `search_semantics`, `describe`, `compile_query`, `run_query` and `explain_lineage`. Also `health`, and the evaluation behind `helios eval`. |
-| [`helios-mcp`](packages/helios-mcp) | The tools over MCP on stdio, for one developer's local agent: `helios mcp`, plus `helios mcp --print-config claude-code\|cursor\|goose\|vibe`. It is local, single-user and unauthenticated. |
-| [`helios-cloudera`](packages/helios-cloudera) | The Cloudera plugins: the Impala engine (all three identity modes), the Atlas catalog and glossary, and the Cloudera AI Workbench settings profile. |
+All six are on PyPI, each versioned and released on its own (the first release, 0.3.0, was on 2026-12-02). helios-semantic brings helios-cortex, helios-model and helios-serve; the other two come with its extras or on their own.
+
+| Package | PyPI | What it is |
+|---|---|---|
+| [`helios-semantic`](packages/helios-semantic) | [![helios-semantic](https://img.shields.io/pypi/v/helios-semantic?label=)](https://pypi.org/project/helios-semantic/) | **The one to install.** The `Helios` facade over the libraries below, and the extras. |
+| [`helios-cortex`](packages/helios-cortex) | [![helios-cortex](https://img.shields.io/pypi/v/helios-cortex?label=)](https://pypi.org/project/helios-cortex/) | The kernel, with no Cloudera dependency: settings (`helios.toml`), the Ossie model, the compiler, engines (DuckDB, SQLAlchemy, Trino), the model registry (SQLite, Postgres), the artifact store (local or object storage), the ontology, the LLM client, the plugin system and the `helios` command. Its stability promises are in [CONTRACTS.md](packages/helios-cortex/CONTRACTS.md). |
+| [`helios-model`](packages/helios-model) | [![helios-model](https://img.shields.io/pypi/v/helios-model?label=)](https://pypi.org/project/helios-model/) | Model discovery: harvest, profile, propose, review and publish (`helios harvest`, `profile`, `propose`, `publish`). |
+| [`helios-serve`](packages/helios-serve) | [![helios-serve](https://img.shields.io/pypi/v/helios-serve?label=)](https://pypi.org/project/helios-serve/) | The tools as plain functions, and their registry (`helios.tools`): `list_models`, `describe_model`, `search_semantics`, `describe`, `compile_query`, `run_query` and `explain_lineage`. Also `health`, and the evaluation behind `helios eval`. |
+| [`helios-mcp`](packages/helios-mcp) | [![helios-mcp](https://img.shields.io/pypi/v/helios-mcp?label=)](https://pypi.org/project/helios-mcp/) (`[mcp]`) | The tools over MCP on stdio, for one developer's local agent: `helios mcp`, plus `helios mcp --print-config claude-code\|cursor\|goose\|vibe`. It is local, single-user and unauthenticated. |
+| [`helios-cloudera`](packages/helios-cloudera) | [![helios-cloudera](https://img.shields.io/pypi/v/helios-cloudera?label=)](https://pypi.org/project/helios-cloudera/) (`[cloudera]`) | The Cloudera plugins: the Impala engine (all three identity modes), the Atlas catalog and glossary, and the Cloudera AI Workbench settings profile. |
 
 Each package depends on `helios-cortex` and nothing above it; [import-linter contracts](pyproject.toml) keep it that way. A package's plugins register through entry points: `helios.engines`, `helios.catalogs`, `helios.profiles`, `helios.commands` and `helios.tools`. Installing a package adds its engines, commands and tools; nothing else needs configuring.
 
@@ -94,7 +104,19 @@ pip install helios-mcp                          # a local MCP server for your co
 
 With [uv](https://docs.astral.sh/uv/), `uv pip install` takes the same arguments, and `uv add helios-semantic` records it in a uv project.
 
-helios-semantic's extras are `cloudera`, `llm`, `mcp`, `postgres`, `trino`, `s3`, `azure`, `gcs`, `ozone`, `ontology` and `all`. See [helios-semantic's README](packages/helios-semantic/README.md). The packages are versioned and released on their own; PyPI's `helios-cortex` and `helios-model` 0.1.0 are older code that nothing here installs.
+helios-semantic's extras:
+
+| Extra | Adds |
+|---|---|
+| `trino`, `postgres` | the Trino engine; Postgres through SQLAlchemy (and a Postgres registry) |
+| `cloudera` | helios-cloudera: the Impala engine, Atlas, the Workbench profile |
+| `llm` | an LLM client, for `helios propose` and `helios eval` |
+| `mcp` | helios-mcp, for `helios mcp` |
+| `s3`, `azure`, `gcs`, `ozone` | published models on object storage |
+| `ontology` | LinkML ontology parsing |
+| `all` | every extra above |
+
+To pin a release, name it (`helios-semantic==0.3.0`); every package's requirement on another Helios package has a lower bound, so pip never picks PyPI's `helios-cortex` or `helios-model` 0.1.0 (older code, from before these libraries). See [helios-semantic's README](packages/helios-semantic/README.md).
 
 ### Unreleased changes, from GitHub
 

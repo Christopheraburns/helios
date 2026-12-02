@@ -6,6 +6,10 @@ artifact store and the registry. It depends only on helios-cortex; the warehouse
 come from plugins (helios-cortex's DuckDB, SQLAlchemy and Trino engines, or helios-cloudera's
 Impala and Atlas).
 
+```sh
+pip install helios-model            # or helios-semantic, which brings it with the rest
+```
+
 ```python
 from helios_cortex import Caller
 from helios_cortex.registry import SqlRegistry
