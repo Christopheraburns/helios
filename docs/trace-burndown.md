@@ -43,11 +43,17 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
 
 ## T0 Records and store (8.5)
 
-- [ ] **T.1** Records in helios-cortex: `Trace`, `TraceStep`, the `TraceStore` protocol (write
+- [x] **T.1** Records in helios-cortex: `Trace`, `TraceStep`, the `TraceStore` protocol (write
   steps, get, list for a caller, pin, unpin), and the **execution fingerprint** (SQL fingerprint +
   model revision + identity class + `{table: snapshot id}`), designed so a result cache can key on
   it later (see "Later"). An HMAC helper with a sub-key per purpose (question, result, SQL) and a
   key ring: each hash stores its key id, so a rotated key still verifies old traces. — 1d
+  *(Done 2026-12-04: `helios_cortex.traces`. Also there: `QuestionStorage` and `QuestionRecord.of`
+  (TD.3), `canonical_result` (the bytes a result hash is made from, so an auditor can reproduce
+  it), `identity_class` (`service`, `user:<name>`, or a token's short hash), `Pin`, `TraceQuery`
+  with a required owner (`EVERYONE` only by a host hook), and `trace_status` (`open`, `ok`,
+  `recovered`, `failed`). A step refuses `rows` anywhere in its request or observations. Tests:
+  `test_traces.py`, 25.)*
 - [ ] **T.2** The in-memory store, and the asynchronous writer: a bounded queue, drop and count
   when full, flush on shutdown; the dropped count is in `health`. — 0.5d
 - [ ] **T.3** Recording: `@audited` writes a step per tool call (tool, started, duration, outcome,
