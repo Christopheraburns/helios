@@ -210,3 +210,15 @@ def test_snapshot_reads_run_as_the_caller(server):
     server["answers"].update({"SELECT view_definition": NO_VIEW, "SELECT snapshot_id": HISTORY})
     engine("impersonate").snapshots(["horus_dev.events"], caller=Caller("alice"))
     assert {c["user"] for c in server["connects"]} == {"alice"}
+
+
+def test_a_recorded_snapshot_is_checked_against_the_tables_snapshots(server):
+    server["answers"]["SELECT committed_at"] = ([("committed_at",)], [("2026-12-04 12:00:00",)])
+    lake = engine()
+    assert lake.snapshots_exist({"horus_dev.events": "4471"}) == {"horus_dev.events": True}
+    assert server["executed"][-1] == (
+        'SELECT committed_at FROM "hive"."horus_dev"."events$snapshots" WHERE snapshot_id = 4471 LIMIT 1')
+    server["answers"]["SELECT committed_at"] = ([("committed_at",)], [])
+    assert lake.snapshots_exist({"iceberg.horus_dev.events": "4471"}) == {"iceberg.horus_dev.events": False}
+    server["answers"]["SELECT committed_at"] = RuntimeError("Access Denied")
+    assert lake.snapshots_exist({"horus_dev.events": "4471", "t": "x"}) == {}       # unknown, not expired

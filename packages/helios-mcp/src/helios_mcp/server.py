@@ -6,6 +6,9 @@ and input schema; ``readOnlyHint`` comes from its ``effect`` (no Helios tool cha
 data, so it is set on all of them). A call's arguments are checked against the schema
 before the tool runs; the tool's result is the call's structured content (and its JSON
 text), and a result with an ``error`` is an error result the agent can read and correct.
+A result's picture (``show_trace``'s ``view``) becomes an image, Mermaid text or an embedded
+page, and a tool with an MCP Apps view (``ui://``) names it in ``_meta.ui.resourceUri``; the
+view is a resource this server reads out.
 Nothing here listens on a network.
 """
 from __future__ import annotations
@@ -48,16 +51,37 @@ def annotations_for(entry: Tool):
 def mcp_tool(entry: Tool):
     import mcp_types as types
 
+    meta = {"ui": {"resourceUri": entry.app}} if entry.app else None
     return types.Tool(name=entry.name, description=entry.description, input_schema=entry.input_schema,
-                      annotations=annotations_for(entry))
+                      annotations=annotations_for(entry), meta=meta)
+
+
+def view_content(view: dict[str, Any]) -> list[Any]:
+    """A tool's picture (``view``: ``mime_type``, ``text``, ``uri``) as MCP content: an SVG
+    is an image, Mermaid is Markdown text, an HTML page is an embedded resource."""
+    import base64
+
+    import mcp_types as types
+
+    mime_type, text = str(view.get("mime_type")), str(view.get("text", ""))
+    if mime_type.startswith("image/"):
+        return [types.ImageContent(type="image", data=base64.b64encode(text.encode()).decode(), mime_type=mime_type)]
+    if mime_type == "text/vnd.mermaid":
+        return [types.TextContent(type="text", text=f"```mermaid\n{text}```")]
+    if mime_type.startswith("text/html"):
+        return [types.EmbeddedResource(type="resource", resource=types.TextResourceContents(
+            uri=str(view.get("uri") or "ui://helios/view"), mime_type="text/html", text=text))]
+    return [types.TextContent(type="text", text=text)]
 
 
 def _result(payload: dict[str, Any]):
     import mcp_types as types
 
+    view = payload.pop("view", None) if isinstance(payload.get("view"), dict) else None
     payload = json.loads(json.dumps(payload, default=str))       # JSON as it stands, whatever a tool returned
-    return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(payload))],
-                                structured_content=payload, is_error=bool(payload.get("error")))
+    content = view_content(view) if view is not None else []
+    content.append(types.TextContent(type="text", text=json.dumps(payload)))
+    return types.CallToolResult(content=content, structured_content=payload, is_error=bool(payload.get("error")))
 
 
 def _refused(code: str, message: str):
@@ -86,11 +110,27 @@ def build_server(stores: Stores, *, caller: Caller | None = None, registry: Regi
 
     import helios_mcp
 
+    from helios_serve.trace_render import APP_MIME_TYPE, APPS
+
     registry = registry if registry is not None else load_registry()
     listed = types.ListToolsResult(tools=[mcp_tool(entry) for entry in registry.tools()])
+    apps = {entry.app: APPS[entry.app] for entry in registry.tools() if entry.app in APPS}
+    resources = types.ListResourcesResult(resources=[
+        types.Resource(uri=uri, name=uri.removeprefix("ui://").replace("/", "-"), mime_type=APP_MIME_TYPE)
+        for uri in apps])
 
     async def list_tools(ctx, params):
         return listed
+
+    async def list_resources(ctx, params):
+        return resources
+
+    async def read_resource(ctx, params: types.ReadResourceRequestParams):
+        page = apps.get(str(params.uri))
+        if page is None:
+            raise ValueError(f"there is no resource {params.uri}")
+        return types.ReadResourceResult(contents=[types.TextResourceContents(
+            uri=str(params.uri), mime_type=APP_MIME_TYPE, text=page)])
 
     async def call_tool(ctx, params: types.CallToolRequestParams):
         entry = registry.get(params.name)
@@ -109,7 +149,8 @@ def build_server(stores: Stores, *, caller: Caller | None = None, registry: Regi
         return _result(result if isinstance(result, dict) else {"result": result})
 
     return Server(SERVER_NAME, version=helios_mcp.__version__, title="Helios", instructions=INSTRUCTIONS,
-                  on_list_tools=list_tools, on_call_tool=call_tool)
+                  on_list_tools=list_tools, on_call_tool=call_tool,
+                  on_list_resources=list_resources, on_read_resource=read_resource)
 
 
 async def _serve(server: Server) -> None:

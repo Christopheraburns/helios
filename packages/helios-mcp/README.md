@@ -96,7 +96,9 @@ A token for a `token` connection is never written into these files: set
 
 Every tool in helios-serve's registry: `list_models`, `describe_model`,
 `search_semantics`, `describe`, `compile_query`, `run_query`, `show_trace` and `list_traces`
-(which answer when `[trace] store` is set), and `explain_lineage` when
+(which answer when `[trace] store` is set; `show_trace` returns its picture as an MCP image,
+Mermaid text or an embedded page, and names the MCP Apps view `ui://helios/trace`, a resource
+this server serves), and `explain_lineage` when
 a catalog with lineage is installed (helios-cloudera's Atlas). Names, descriptions and
 input schemas are the registry's; every tool is marked `readOnlyHint` (none changes
 data). Arguments are checked against the schema before a tool runs, and a tool's error

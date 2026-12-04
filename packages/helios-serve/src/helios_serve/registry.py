@@ -61,13 +61,17 @@ class ToolMetadata:
     effect: Effect
     description: str
     requires: frozenset[str] = frozenset()
+    app: str | None = None
 
 
 def tool(*, effect: Effect | str, description: str | None = None,
-         requires: Iterable[str] = ()) -> Callable[[Callable], Callable]:
+         requires: Iterable[str] = (), app: str | None = None) -> Callable[[Callable], Callable]:
     """Mark ``function`` as a Helios tool. ``description`` is what an agent reads (default:
     the docstring); ``requires`` names catalog capabilities the tool needs (``lineage``,
-    ``glossary``). The function is returned unchanged, so it stays directly callable."""
+    ``glossary``); ``app`` is the ``ui://`` view (MCP Apps) that shows its results. The function
+    is returned unchanged, so it stays directly callable."""
+    if app is not None and not app.startswith("ui://"):
+        raise ValueError("a tool's app is a ui:// resource")
     effect = Effect(effect)
 
     def mark(function: Callable) -> Callable:
@@ -75,7 +79,7 @@ def tool(*, effect: Effect | str, description: str | None = None,
         if not text:
             raise TypeError(f"{function.__name__}: a tool needs a description or a docstring")
         input_schema(function)  # a signature the schema cannot express fails here, at import
-        setattr(function, METADATA, ToolMetadata(effect, text, frozenset(requires)))
+        setattr(function, METADATA, ToolMetadata(effect, text, frozenset(requires), app))
         return function
 
     return mark
@@ -184,14 +188,19 @@ class Tool:
     function: Callable[..., dict[str, Any]] = field(repr=False, compare=False)
     requires: frozenset[str] = frozenset()
     distribution: str | None = None   # the package that registers it
+    app: str | None = None            # the ui:// view (MCP Apps) that shows its results
 
     def __call__(self, caller, stores, **arguments: Any) -> dict[str, Any]:
         return self.function(caller, stores, **arguments)
 
     def as_dict(self) -> dict[str, Any]:
-        """The tool's description as JSON: name, description, input_schema, effect."""
-        return {"name": self.name, "description": self.description, "input_schema": self.input_schema,
-                "effect": self.effect.value}
+        """The tool's description as JSON: name, description, input_schema, effect, and app
+        when it has one."""
+        described = {"name": self.name, "description": self.description, "input_schema": self.input_schema,
+                     "effect": self.effect.value}
+        if self.app is not None:
+            described["app"] = self.app
+        return described
 
 
 def tool_from(function: Callable, *, name: str | None = None, distribution: str | None = None) -> Tool:
@@ -200,7 +209,7 @@ def tool_from(function: Callable, *, name: str | None = None, distribution: str 
     if not isinstance(metadata, ToolMetadata):
         raise TypeError(f"{function!r} is not marked with helios_serve.tool")
     return Tool(name or function.__name__, metadata.description, input_schema(function), metadata.effect,
-                function, metadata.requires, distribution)
+                function, metadata.requires, distribution, metadata.app)
 
 
 class Registry(Mapping[str, Tool]):

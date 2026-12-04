@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trace t-5f0c2a9e4b7d41c3a8e6f1d2c3b4a596</title>
+<style>
+:root { color-scheme: light; }
+body { margin: 0; padding: 16px; background: #fafaf9; color: #1c1917;
+       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.picture svg { max-width: 100%; height: auto; }
+details { background: #fff; border: 1px solid #e7e5e4; border-radius: 6px; margin: 8px 0; padding: 6px 10px; }
+summary { cursor: pointer; font-weight: 600; }
+pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #fafaf9;
+      border: 1px solid #e7e5e4; border-radius: 6px; padding: 8px; }
+.muted { color: #78716c; }
+</style>
+</head>
+<body>
+<div class="picture"><svg xmlns="http://www.w3.org/2000/svg" width="960" height="831" viewBox="0 0 960 831" role="img" aria-label="Trace t-5f0c2a9e4b7d41c3a8e6f1d2c3b4a596: “On 11/23/26, how many aircraft position observations and what average altitude for each flight category?”">
+<title>Trace t-5f0c2a9e4b7d41c3a8e6f1d2c3b4a596: “On 11/23/26, how many aircraft position observations and what average altitude for each flight category?”</title>
+<style>.t{font:13px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#1c1917}.m{font:12px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#78716c}.f{font:11px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#78716c}.h{font:600 14px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#1c1917}.l{font:600 10px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#78716c;letter-spacing:.06em}.q{font:italic 16px Georgia,'Times New Roman',serif;fill:#1c1917}.title{font:600 18px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#1c1917}.n{font:600 12px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#ffffff}.mono{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#1c1917}</style>
+<rect width="960" height="831" fill="#fafaf9"/>
+<text x="24" y="42" class="title">How this answer was reached</text>
+<text x="24" y="68" class="q">“On 11/23/26, how many aircraft position observations and what average altitude for each flight category?”</text>
+<text x="24" y="91" class="m">model horus_lake @ 9c1f0e7a2b3d · 2026-11-23 14:05:09 UTC · recovered · 8.3 s · 3 steps · t-5f0c2a9e4b7d41c3a8e6f1d2c3b4a596</text>
+<text x="24" y="111" class="t" style="fill:#7c3aed">Held by auditor: review 2026-114</text>
+<rect x="24" y="133" width="912" height="72" rx="6" fill="#ffffff" stroke="#d6d3d1" stroke-width="1"/>
+<circle cx="48" cy="155" r="12" fill="#15803d"/>
+<text x="48" y="159.5" class="n" text-anchor="middle">1</text>
+<text x="76" y="160" class="h">search_semantics</text>
+<text x="212.8" y="160" class="m">42 ms · ok</text>
+<text x="76" y="186" class="l">MATCHES</text>
+<text x="168" y="186" class="t">metric position_observations, metric average_altitude_m, field Flight category, dataset aircraft_positions</text>
+<rect x="24" y="217" width="912" height="116" rx="6" fill="#ffffff" stroke="#d6d3d1" stroke-width="1"/>
+<circle cx="48" cy="239" r="12" fill="#b45309"/>
+<text x="48" y="243.5" class="n" text-anchor="middle">2</text>
+<text x="76" y="244" class="h">run_query</text>
+<text x="158.2" y="244" class="m">18 ms · refused</text>
+<text x="76" y="270" class="l">REQUEST</text>
+<text x="168" y="270" class="t">metrics: observations</text>
+<text x="168" y="288" class="t">dimensions: flight_category</text>
+<text x="76" y="314" class="l">ERROR</text>
+<text x="168" y="314" class="t" style="fill:#b91c1c">invalid_semantic_query</text>
+<rect x="24" y="345" width="912" height="446" rx="6" fill="#ffffff" stroke="#d6d3d1" stroke-width="1" stroke-dasharray="6 4"/>
+<circle cx="48" cy="367" r="12" fill="#15803d"/>
+<text x="48" y="371.5" class="n" text-anchor="middle">3</text>
+<text x="76" y="372" class="h">run_query</text>
+<text x="158.2" y="372" class="m">2.3 s · ok · joined by session (inferred)</text>
+<text x="76" y="398" class="l">REQUEST</text>
+<text x="168" y="398" class="t">metrics: position_observations, average_altitude_m</text>
+<text x="168" y="416" class="t">dimensions: horus_dev_views.aircraft_positions.flight_category</text>
+<text x="168" y="434" class="t">filters: horus_dev_views.aircraft_positions.event_time &gt;= &#x27;2026-11-23T00:00:00&#x27;;</text>
+<text x="168" y="452" class="t">horus_dev_views.aircraft_positions.event_time &lt; &#x27;2026-11-24T00:00:00&#x27;</text>
+<text x="168" y="470" class="t">limit: 100</text>
+<text x="76" y="496" class="l">MODEL PATH</text>
+<line x1="436.2" y1="511" x2="506.2" y2="495" stroke="#2563eb" stroke-width="2"/>
+<rect x="506.2" y="483" width="195.2" height="24" rx="4" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+<text x="516.2" y="499" class="mono" style="fill:#0f766e">horus_dev_views.aircraft</text>
+<line x1="436.2" y1="511" x2="506.2" y2="527" stroke="#2563eb" stroke-width="2"/>
+<rect x="506.2" y="515" width="260.9" height="24" rx="4" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+<text x="516.2" y="531" class="mono" style="fill:#0f766e">horus_dev_views.flight_categories</text>
+<rect x="168" y="499" width="268.2" height="24" rx="4" fill="#ffffff" stroke="#b45309" stroke-width="2"/>
+<text x="178" y="515" class="mono" style="fill:#b45309">horus_dev_views.aircraft_positions</text>
+<text x="76" y="566" class="l">SQL</text>
+<text x="168" y="566" class="mono">SELECT aircraft_positions.flight_category AS flight_category, COUNT(*) AS position_observations,</text>
+<text x="168" y="584" class="mono">AVG(aircraft_positions.altitude_m) AS average_altitude_m</text>
+<text x="168" y="602" class="mono">FROM horus_dev_views.aircraft_positions AS aircraft_positions</text>
+<text x="168" y="620" class="mono">WHERE aircraft_positions.event_time &gt;= ? AND aircraft_positions.event_time &lt; ?</text>
+<text x="168" y="638" class="mono">GROUP BY aircraft_positions.flight_category</text>
+<text x="168" y="656" class="mono">LIMIT ?</text>
+<text x="76" y="682" class="l">RESULT</text>
+<text x="168" y="682" class="t">4 rows</text>
+<text x="168" y="700" class="t">columns: flight_category, position_observations, average_altitude_m</text>
+<text x="168" y="718" class="t">ran as: service</text>
+<text x="168" y="736" class="t">snapshots: iceberg.horus_dev.events @ 7023118842211876543, recorded just before the query</text>
+<text x="168" y="754" class="t">re-checkable: yes, approximately (a commit may have landed in between); its snapshots still exist</text>
+<text x="168" y="772" class="t">result hash: k1:abababababababababab… (the rows are never stored)</text>
+<text x="24" y="815" class="f">Recorded by Helios from what its tools observed. Row values are never kept.</text>
+</svg>
+</div>
+<details><summary>1. search_semantics <span class="muted">4 matches</span></summary><h4>Observed</h4><pre>{
+  &quot;revision_id&quot;: &quot;9c1f0e7a2b3d4c5e&quot;,
+  &quot;matches&quot;: [
+    {
+      &quot;kind&quot;: &quot;metric&quot;,
+      &quot;name&quot;: &quot;position_observations&quot;,
+      &quot;dataset&quot;: &quot;aircraft_positions&quot;
+    },
+    {
+      &quot;kind&quot;: &quot;metric&quot;,
+      &quot;name&quot;: &quot;average_altitude_m&quot;,
+      &quot;dataset&quot;: &quot;aircraft_positions&quot;
+    },
+    {
+      &quot;kind&quot;: &quot;field&quot;,
+      &quot;name&quot;: &quot;Flight category&quot;,
+      &quot;column&quot;: &quot;horus_dev_views.aircraft_positions.flight_category&quot;
+    },
+    {
+      &quot;kind&quot;: &quot;dataset&quot;,
+      &quot;name&quot;: &quot;aircraft_positions&quot;,
+      &quot;table&quot;: &quot;horus_dev_views.aircraft_positions&quot;
+    }
+  ]
+}</pre></details>
+<details><summary>2. run_query <span class="muted">refused: invalid_semantic_query</span></summary><h4>Request</h4><pre>{
+  &quot;metrics&quot;: [
+    &quot;observations&quot;
+  ],
+  &quot;dimensions&quot;: [
+    &quot;flight_category&quot;
+  ]
+}</pre></details>
+<details><summary>3. run_query <span class="muted">4 rows</span></summary><h4>SQL</h4><pre>SELECT aircraft_positions.flight_category AS flight_category, COUNT(*) AS position_observations,
+  AVG(aircraft_positions.altitude_m) AS average_altitude_m
+FROM horus_dev_views.aircraft_positions AS aircraft_positions
+WHERE aircraft_positions.event_time &gt;= ? AND aircraft_positions.event_time &lt; ?
+GROUP BY aircraft_positions.flight_category
+LIMIT ?</pre><h4>Request</h4><pre>{
+  &quot;metrics&quot;: [
+    &quot;position_observations&quot;,
+    &quot;average_altitude_m&quot;
+  ],
+  &quot;dimensions&quot;: [
+    &quot;horus_dev_views.aircraft_positions.flight_category&quot;
+  ],
+  &quot;filters&quot;: [
+    {
+      &quot;column&quot;: &quot;horus_dev_views.aircraft_positions.event_time&quot;,
+      &quot;op&quot;: &quot;&gt;=&quot;,
+      &quot;value&quot;: &quot;2026-11-23T00:00:00&quot;
+    },
+    {
+      &quot;column&quot;: &quot;horus_dev_views.aircraft_positions.event_time&quot;,
+      &quot;op&quot;: &quot;&lt;&quot;,
+      &quot;value&quot;: &quot;2026-11-24T00:00:00&quot;
+    }
+  ],
+  &quot;limit&quot;: 100
+}</pre><h4>Observed</h4><pre>{
+  &quot;fact&quot;: &quot;horus_dev_views.aircraft_positions&quot;,
+  &quot;joins&quot;: [
+    &quot;horus_dev_views.aircraft&quot;,
+    &quot;horus_dev_views.flight_categories&quot;
+  ],
+  &quot;revision_id&quot;: &quot;9c1f0e7a2b3d4c5e&quot;
+}</pre><h4>Execution</h4><pre>{
+  &quot;key&quot;: &quot;13d0b2866d7b7439bc3c8b705b69458ecf2c7d9f05876fa96272236a01780e01&quot;,
+  &quot;identity&quot;: &quot;service&quot;,
+  &quot;revision_id&quot;: &quot;9c1f0e7a2b3d4c5e&quot;,
+  &quot;snapshots&quot;: {
+    &quot;iceberg.horus_dev.events&quot;: &quot;7023118842211876543&quot;
+  },
+  &quot;pinned&quot;: false,
+  &quot;pins_data&quot;: false,
+  &quot;verifiable&quot;: true
+}</pre><h4>Result</h4><pre>{
+  &quot;row_count&quot;: 4,
+  &quot;truncated&quot;: false,
+  &quot;columns&quot;: [
+    {
+      &quot;name&quot;: &quot;flight_category&quot;,
+      &quot;type&quot;: null
+    },
+    {
+      &quot;name&quot;: &quot;position_observations&quot;,
+      &quot;type&quot;: null
+    },
+    {
+      &quot;name&quot;: &quot;average_altitude_m&quot;,
+      &quot;type&quot;: null
+    }
+  ],
+  &quot;digest&quot;: &quot;k1:abababababababababababababababababababababababababababababababab&quot;
+}</pre></details>
+</body>
+</html>

@@ -51,6 +51,7 @@ from helios_cortex.visibility import ModelNotVisible, require_visible
 
 from helios_serve.registry import Effect, tool
 from helios_serve.stores import ModelNotAvailable, Stores, model_connection
+from helios_serve.trace_render import TRACE_APP_URI, render_html, render_mermaid, render_svg
 from helios_serve.trace_view import parse_since, summary_document, trace_document
 from helios_serve.tracing import observe, start_observing, stop_observing
 
@@ -602,7 +603,10 @@ def explain_lineage(caller: Caller | None, stores: Stores, *,
 
 # ---------------------------------------------------------------------------- traces
 MAX_TRACES = 100
-TraceFormat = Annotated[Literal["json"], "json: the trace document. Pictures (svg, mermaid, html) come later."]
+TraceFormat = Annotated[Literal["svg", "mermaid", "html", "json"],
+                        "svg: a picture (the default); mermaid: a flowchart as text for a Markdown viewer; html: a "
+                        "self-contained page with every step's detail; json: the trace document alone."]
+VIEW_TYPES = {"svg": "image/svg+xml", "mermaid": "text/vnd.mermaid", "html": "text/html"}
 
 
 def _readable_traces(stores: Stores) -> TraceStore | None:
@@ -619,16 +623,46 @@ def _readable_traces(stores: Stores) -> TraceStore | None:
 NO_TRACES = "this server keeps no traces; set [trace] store to keep them"
 
 
-@tool(effect=Effect.READ,
-      description="Show how an answer was reached: the question, the semantic matches, the model, the SQL that ran "
-                  "and a summary of the result (row count and columns, never the rows), step by step. Omit trace_id "
-                  "for your latest trace, such as when the user asks how you got an answer.")
+def _recheckable(caller: Caller | None, stores: Stores, document: dict[str, Any]) -> None:
+    """Mark each executed step ``verifiable``: True while the snapshots it read still exist
+    (its result can be re-run and checked against its hash), False once they have expired,
+    None when the engine can't say. Read as the viewer; never fails the view."""
+    steps = [s for s in document["steps"] if s.get("execution") and s["execution"].get("snapshots")]
+    if not steps:
+        return
+    try:
+        registered = stores.registry.model(document["model"]) if document.get("model") else None
+        connection = model_connection(stores.settings, stores.registry, registered)[0] if registered else None
+        engine = stores.engines(connection) if registered else None
+    except Exception as exc:  # noqa: BLE001 - re-checkability is a hint
+        LOGGER.warning("could not find the engine behind a trace: %s", type(exc).__name__)
+        engine = None
+    for step in steps:
+        execution = step["execution"]
+        execution["verifiable"] = None
+        if engine is None:
+            continue
+        try:
+            exists = engine.snapshots_exist(execution["snapshots"], caller=caller)
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning("could not check a trace's snapshots: %s", type(exc).__name__)
+            continue
+        if exists is not None and set(exists) == set(execution["snapshots"]):
+            execution["verifiable"] = all(exists.values())
+
+
+@tool(effect=Effect.READ, app=TRACE_APP_URI,
+      description="Show how an answer was reached, as a picture: the question, the semantic matches, the model "
+                  "path, the SQL that ran and a summary of the result (row count and columns, never the rows), step "
+                  "by step. Omit trace_id for your latest trace, such as when the user asks how you got an answer.")
 @audited("show_trace", traced=False)
 def show_trace(caller: Caller | None, stores: Stores, *,
                trace_id: Annotated[str | None, "The trace to show, as a tool result returned it; omit it for your "
                                                "latest trace."] = None,
-               format: TraceFormat = "json") -> dict[str, Any]:
-    """One trace as a document; the caller's own unless the host's TraceAccess trusts them."""
+               format: TraceFormat = "svg") -> dict[str, Any]:
+    """One trace as a picture and a document; the caller's own unless the host's TraceAccess
+    trusts them. A picture is in ``view`` (``mime_type`` and ``text``), which a server turns
+    into the protocol's own content (an MCP image, text or embedded page)."""
     store = _readable_traces(stores)
     if store is None:
         return error("traces_unavailable", NO_TRACES)
@@ -645,7 +679,16 @@ def show_trace(caller: Caller | None, stores: Stores, *,
     trace = store.get(trace_id)
     if trace is None or not (everyone or trace.header.owner == owner):
         return error("trace_not_found", f"no trace {trace_id} of yours")   # someone else's reads as missing
-    return {"format": format, "trace": trace_document(trace, every_step=everyone)}
+    document = trace_document(trace, every_step=everyone)
+    _recheckable(caller, stores, document)
+    result: dict[str, Any] = {"format": format, "trace": document}
+    if format == "json":
+        return result
+    svg = render_svg(document) if format in ("svg", "html") else None
+    text = svg if format == "svg" else render_mermaid(document) if format == "mermaid" else render_html(document, svg)
+    assert text is not None
+    result["view"] = {"mime_type": VIEW_TYPES[format], "text": text, "uri": f"{TRACE_APP_URI}/{trace.trace_id}"}
+    return result
 
 
 @tool(effect=Effect.READ, description="List your traces, newest first: each question asked and how its answer went.")

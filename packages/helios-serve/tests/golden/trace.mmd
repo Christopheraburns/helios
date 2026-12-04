@@ -1,0 +1,14 @@
+flowchart TD
+  q["“On 11/23/26, how many aircraft position observations and<br/>what average altitude for each flight category?”"]
+  s1["1. search_semantics (42 ms)<br/>4 matches"]
+  q --> s1
+  class s1 ok
+  s2["2. run_query (18 ms)<br/>refused: invalid_semantic_query"]
+  s1 --> s2
+  class s2 rejected
+  s3["3. run_query (2.3 s)<br/>4 rows<br/>fact: horus_dev_views.aircraft_positions<br/>joins: horus_dev_views.aircraft,<br/>horus_dev_views.flight_categories<br/>snapshots: iceberg.horus_dev.events @ 7023118842211876543,<br/>recorded just before the query<br/>re-checkable: yes, approximately (a commit may have landed<br/>in between); its snapshots still exist"]
+  s2 -.->|inferred| s3
+  class s3 ok
+  classDef ok stroke:#15803d,stroke-width:2px
+  classDef rejected stroke:#b45309,stroke-width:2px
+  classDef error stroke:#b91c1c,stroke-width:3px

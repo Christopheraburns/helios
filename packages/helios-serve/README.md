@@ -32,7 +32,7 @@ Every tool is `tool(caller, stores, **arguments) -> dict`, with keyword argument
 | `compile_query` | SQL for `metrics`, `dimensions`, `filters`, in `dialect` (default: the model's own connection's) |
 | `run_query` | the query's `columns` and `rows`, run on the model's connection as the caller |
 | `explain_lineage` | a `column`'s lineage from a catalog that has it (Atlas in helios-cloudera) |
-| `show_trace` | how an answer was reached, as a JSON document: the question, matches, model, SQL and a result summary (never rows); the caller's latest trace when `trace_id` is omitted |
+| `show_trace` | how an answer was reached: the question, matches, model path, SQL and a result summary (never rows), as a picture (`format`: `svg` by default, `mermaid`, `html`) in `view` beside the JSON document in `trace`; the caller's latest trace when `trace_id` is omitted |
 | `list_traces` | the caller's traces, newest first, filtered by `since` (`24h`, or an ISO time), `contains`, `status` |
 
 Only published models are served; an unreviewed proposal never is. A tool returns
@@ -137,3 +137,13 @@ questions for a full TPC-DS warehouse. Without `--as`,
 on a service-identity connection (`single_user_policy()`); with `--as USER` the
 warehouse enforces that user's access, as for any caller.
 
+
+## Pictures in results
+
+A result may carry a picture in `view`: `{"mime_type", "text", "uri"}`. `show_trace` is the
+one tool that does: `image/svg+xml`, `text/vnd.mermaid` or `text/html` (a self-contained page).
+A server turns it into its protocol's own content. helios-mcp makes an SVG an MCP image,
+Mermaid a fenced Markdown block, and a page an embedded resource, and leaves `view` out of the
+structured content. A tool marked `@tool(app="ui://...")` also has an MCP Apps view, which
+`helios_serve.trace_render.APPS` holds. Renderers are pure functions of the trace document
+(`helios_serve.trace_render`), so a host can draw a stored trace itself.

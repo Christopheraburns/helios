@@ -135,6 +135,13 @@ class Engine(ABC):
         this engine has no table snapshots."""
         return None
 
+    def snapshots_exist(self, snapshots: Mapping[str, str], *,
+                        caller: Caller | None = None) -> dict[str, bool] | None:
+        """Whether each recorded snapshot (table to id) can still be read, as ``caller``: a
+        trace's result can be re-checked only while they exist (trace burndown T.9). A table
+        that can't be asked about is left out; None when this engine has no table snapshots."""
+        return None
+
     def pin(self, sql: str, snapshots: Snapshots) -> str:
         """``sql`` with every table that has a snapshot fixed to it (``FOR VERSION AS OF``)."""
         import sqlglot

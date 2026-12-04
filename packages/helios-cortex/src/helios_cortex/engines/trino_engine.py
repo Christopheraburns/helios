@@ -16,7 +16,7 @@ information_schema; Helios's own work (harvest, profile) runs as the service use
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationInfo, model_validator
@@ -181,6 +181,25 @@ class TrinoEngine(Engine):
         except Exception:  # noqa: BLE001 - not an Iceberg table, or not readable
             return None
         return str(rows[0][0]) if rows and rows[0][0] is not None else None
+
+    def snapshots_exist(self, snapshots: Mapping[str, str], *,
+                        caller: Caller | None = None) -> dict[str, bool]:
+        """Whether each snapshot is still in its table's ``$snapshots`` (expiry removes them)."""
+        found: dict[str, bool] = {}
+        for table, snapshot in snapshots.items():
+            parts = self._qualified(table).split(".")
+            if not str(snapshot).isdigit() or len(parts) != 3:
+                continue
+            catalog, schema, name = parts
+            listed = exp.Table(this=exp.to_identifier(f"{name}$snapshots", quoted=True),
+                               db=exp.to_identifier(schema, quoted=True), catalog=exp.to_identifier(catalog, quoted=True))
+            q = (exp.select("committed_at").from_(listed)
+                 .where(exp.column("snapshot_id").eq(exp.Literal.number(snapshot))).limit(1))
+            try:
+                found[table] = bool(self.query(self.dialect.render(q), caller, limit=1).rows)
+            except Exception:  # noqa: BLE001 - not readable now: unknown, not expired
+                continue
+        return found
 
     def recent_queries(self, limit: int, *, caller: Caller | None = None) -> tuple[str, list[str]]:
         """Finished queries the coordinator still remembers (system.runtime.queries)."""

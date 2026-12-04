@@ -160,13 +160,30 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   `list_traces(all_callers=True)` list everyone's. `since` takes `30m`/`24h`/`7d` or an ISO time.
   Without a store the tools answer `traces_unavailable`; the OpenTelemetry-only buffer is T.13's.
   Tests: `test_trace_tools.py` (11), `test_traces.py`, `test_tool_registry.py`.)*
-- [ ] **T.9** Renderers, each a pure function of the trace document, with golden-file tests:
+- [x] **T.9** Renderers, each a pure function of the trace document, with golden-file tests:
   **SVG** in pure Python with no dependencies (lanes: question, matches, request, model path, SQL,
   result; the join path as a small layered drawing; inferred steps drawn differently; "result
   verifiable until" from whether the recorded snapshot still exists), **Mermaid**, **JSON** as
   `structuredContent`, and **HTML** with its script inlined (air-gap) as an MCP Apps `ui://` resource,
   reusing `examples/viewer`'s query-path drawing. — 2.5d *(Then: Daedalus passes images, structured
   content and `ui://` resources through.)*
+  *(Done 2026-12-04: `helios_serve.trace_render`: `render_svg` (pure Python, characters
+  measured by an average width so the output is the same everywhere; a card per step, inferred
+  steps dashed, failures red, refusals amber; the model path as fact and joins in two layers),
+  `render_mermaid` (a flowchart, dotted arrows to inferred steps) and `render_html` (the SVG and
+  each step's detail to open; no script, no network). `show_trace(format=)` is `svg` by default,
+  or `mermaid`, `html` or `json`; the picture is in `view` (`mime_type`, `text`, `uri`) and the
+  document in `trace`, which is the structured content. helios-mcp turns `view` into an MCP image,
+  fenced Mermaid text or an embedded page, names the MCP Apps view in `_meta.ui.resourceUri`
+  (`@tool(app=...)`), and serves `ui://helios/trace` (`text/html;profile=mcp-app`, the
+  2026-01-26 handshake), a shell that shows the result's page or image. "Verifiable until" became
+  **re-checkable now**: `Engine.snapshots_exist` (Trino reads `$snapshots`, as the viewer), so a step says
+  yes (exactly when pinned, approximately when recorded), no (expired), or nothing when unknown;
+  an expiry date isn't knowable without the table's expiry policy. The examples/viewer drawing
+  needed Cytoscape from a CDN, so the model path is drawn in the SVG instead. Tests: golden files
+  in `helios-serve/tests/golden` (`HELIOS_UPDATE_GOLDEN=1` to accept a change),
+  `test_trace_render.py`, `test_trace_tools.py`, helios-mcp `test_mcp_tools.py`,
+  `test_trino_engine.py`. Still to check with a real MCP Apps host (Claude, VS Code).)*
 - [ ] **T.10** PNG as an extra, `helios-serve[png]`, so the base install has no native libraries.
   — 0.25d
 - [ ] **T.11** Pin/hold: `pin_trace(trace_id, reason)` and `unpin_trace`, by the trace's owner or

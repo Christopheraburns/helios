@@ -61,7 +61,7 @@ def test_without_an_id_it_shows_the_callers_latest_trace(traced, clock):
     ask(traced, question="how many customers per country")
     clock.advance(minutes=1)
     answer = ask(traced)
-    shown = tools.show_trace(ALICE, traced)          # the writer's queue is flushed first: read-your-writes
+    shown = tools.show_trace(ALICE, traced, format="json")   # the writer's queue is flushed first: read-your-writes
     assert shown["format"] == "json"
     trace = shown["trace"]
     assert trace["trace_id"] == answer["trace_id"] and trace["question"]["text"] == "revenue by region"
@@ -172,3 +172,66 @@ def test_since_takes_a_duration_or_a_time():
     assert parse_since("2026-12-01", now) == datetime(2026, 12, 1, tzinfo=timezone.utc)
     with pytest.raises(ValueError):
         parse_since("soon", now)
+
+
+# ---------------------------------------------------------------------------- pictures (T.9)
+def test_show_trace_draws_an_svg_by_default(traced):
+    answer = ask(traced)
+    shown = tools.show_trace(ALICE, traced)
+    assert shown["format"] == "svg" and shown["trace"]["trace_id"] == answer["trace_id"]
+    view = shown["view"]
+    assert view["mime_type"] == "image/svg+xml" and view["text"].startswith("<svg")
+    assert view["uri"] == f"ui://helios/trace/{answer['trace_id']}"
+    assert tools.show_trace(ALICE, traced, format="mermaid")["view"]["text"].startswith("flowchart TD")
+    page = tools.show_trace(ALICE, traced, format="html")["view"]
+    assert page["mime_type"] == "text/html" and "<svg" in page["text"]
+    assert "view" not in tools.show_trace(ALICE, traced, format="json")
+
+
+class Snapshotting:
+    """An engine that recorded snapshots and answers whether they still exist."""
+
+    identity_mode = None
+
+    def __init__(self, exists):
+        self.exists = exists
+        self.asked = []
+
+    def snapshots_exist(self, snapshots, *, caller=None):
+        self.asked.append((dict(snapshots), caller))
+        return {t: self.exists for t in snapshots} if self.exists is not None else None
+
+
+def with_snapshots(traced, clock):
+    store = traced.traces.store
+    header = TraceHeader(trace_id="t-" + "b" * 32, owner="alice", started_at=clock(),
+                         question=QuestionRecord(text="q?"), model="shop")
+    from helios_cortex.traces import ExecutionFingerprint
+
+    step = TraceStep(trace_id=header.trace_id, seq=1, tool="run_query", started_at=clock(), outcome="ok",
+                     owner="alice", execution=ExecutionFingerprint("f" * 64, "r1", "user:alice",
+                                                                   snapshots={"lake.events": "42"}))
+    store.write([header], [step])
+    return header.trace_id
+
+
+@pytest.mark.parametrize(("exists", "verifiable"), [(True, True), (False, False), (None, None)])
+def test_a_step_says_whether_its_snapshots_still_exist(traced, clock, exists, verifiable):
+    trace_id = with_snapshots(traced, clock)
+    engine = Snapshotting(exists)
+    traced = replace(traced, engines=lambda connection: engine)
+    shown = tools.show_trace(ALICE, traced, trace_id=trace_id, format="json")
+    assert shown["trace"]["steps"][0]["execution"]["verifiable"] is verifiable
+    assert engine.asked == [({"lake.events": "42"}, ALICE)]              # read as the viewer
+
+
+def test_a_failing_snapshot_check_never_fails_the_view(traced, clock):
+    trace_id = with_snapshots(traced, clock)
+
+    class Broken(Snapshotting):
+        def snapshots_exist(self, snapshots, *, caller=None):
+            raise RuntimeError("metastore down")
+
+    traced = replace(traced, engines=lambda connection: Broken(True))
+    shown = tools.show_trace(ALICE, traced, trace_id=trace_id)
+    assert shown["trace"]["steps"][0]["execution"]["verifiable"] is None and shown["view"]["text"]

@@ -120,3 +120,49 @@ def test_helios_mcp_as_a_caller_lets_the_warehouse_decide(config):
     _, (with_token,) = session(stdio(config, env={"HELIOS_CALLER_TOKEN": "a-jwt"}),
                                ("run_query", {"question": "q?", "metrics": ["revenue"]}))
     assert with_token.structured_content["error"] == "data_authorization_denied"   # a service connection
+
+
+# ---------------------------------------------------------------------------- traces as pictures (trace T.9)
+def traced(stores):
+    from dataclasses import replace
+
+    from helios_cortex.trace_store import MemoryTraceStore, TraceWriter
+    from helios_serve.tracing import Tracer
+
+    store = MemoryTraceStore()
+    return replace(stores, traces=Tracer(writer=TraceWriter(store), store=store))
+
+
+def test_show_trace_comes_back_as_a_picture_with_its_document(stores):
+    import base64
+
+    server = build_server(traced(stores))
+    tools, (asked, svg, mermaid, page) = session(
+        server, ("search_semantics", {"question": "revenue by region"}),
+        ("show_trace", {}), ("show_trace", {"format": "mermaid"}), ("show_trace", {"format": "html"}))
+    image, text = svg.content
+    assert image.type == "image" and image.mime_type == "image/svg+xml"
+    assert base64.b64decode(image.data).decode().startswith("<svg")
+    assert svg.structured_content["trace"]["trace_id"] == asked.structured_content["trace_id"]
+    assert "view" not in svg.structured_content and '"view"' not in text.text
+    assert mermaid.content[0].text.startswith("```mermaid\nflowchart TD")
+    embedded = page.content[0]
+    assert embedded.type == "resource" and embedded.resource.mime_type == "text/html"
+    assert str(embedded.resource.uri).startswith("ui://helios/trace/")
+    [show] = [t for t in tools if t.name == "show_trace"]
+    assert show.meta == {"ui": {"resourceUri": "ui://helios/trace"}}
+    assert all(t.meta is None for t in tools if t.name != "show_trace")
+
+
+def test_the_trace_view_is_a_resource_the_host_can_read(stores):
+    async def run():
+        async with Client(build_server(stores)) as client:
+            listed = await client.list_resources()
+            read = await client.read_resource("ui://helios/trace")
+            return listed, read
+
+    listed, read = anyio.run(run)
+    [app] = listed.resources
+    assert str(app.uri) == "ui://helios/trace" and app.mime_type == "text/html;profile=mcp-app"
+    [contents] = read.contents
+    assert contents.mime_type == "text/html;profile=mcp-app" and "ui/initialize" in contents.text

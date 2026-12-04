@@ -67,7 +67,8 @@ def test_only_run_query_executes_sql():
 def test_each_tool_is_described_for_an_agent():
     for entry in load_registry(catalog_capabilities={"lineage"}).values():
         described = entry.as_dict()
-        assert set(described) == {"name", "description", "input_schema", "effect"}
+        assert set(described) - {"app"} == {"name", "description", "input_schema", "effect"}
+        assert ("app" in described) is (entry.name == "show_trace")
         assert json.loads(json.dumps(described)) == described            # JSON as it stands
         assert len(entry.description) > 20 and entry.distribution == "helios-serve"
         assert entry.function is getattr(tools, entry.name)
