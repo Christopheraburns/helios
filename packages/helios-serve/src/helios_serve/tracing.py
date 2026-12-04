@@ -55,6 +55,7 @@ from helios_cortex.traces import (
     identity_class,
     is_trace_id,
     new_trace_id,
+    trace_owner,
 )
 
 if TYPE_CHECKING:
@@ -231,7 +232,7 @@ class Tracer:
                 raised: BaseException | None) -> str | None:
         if self.writer is None:
             return None
-        owner = caller.username if caller is not None else None
+        owner = trace_owner(caller)
         session_id = caller.session_id if caller is not None else None
         question = arguments.get("question")
         record = (QuestionRecord.of(question, self.question_storage, self.keys)

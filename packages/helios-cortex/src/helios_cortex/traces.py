@@ -203,6 +203,18 @@ class QuestionRecord:
         return cls(text=question if storage is QuestionStorage.TEXT else None, digest=digest)
 
 
+def trace_owner(caller: Caller | None) -> str | None:
+    """Whose a trace is: the caller's username; for a caller known only by a token, a short
+    hash of it (``token:<hex>``), so two such callers never share traces; None for the service."""
+    if caller is None:
+        return None
+    if caller.username:
+        return caller.username
+    if caller.token:
+        return "token:" + hashlib.sha256(caller.token.encode()).hexdigest()[:16]
+    return None
+
+
 # ---------------------------------------------------------------------------- fingerprint
 def identity_class(mode: IdentityMode | str, caller: Caller | None) -> str:
     """Whose identity a query ran as, for the fingerprint: ``service`` when every caller
@@ -455,6 +467,33 @@ class TraceQuery:
             moment = getattr(self, name)
             if moment is not None:
                 object.__setattr__(self, name, _utc(moment, name))
+
+
+class TraceAccess(Protocol):
+    """The host's hook: whether ``caller`` may see every caller's traces (an administrator or
+    an auditor). Everyone else sees only their own (``trace_owner``)."""
+
+    def sees_every_trace(self, caller: Caller | None) -> bool: ...
+
+
+class OwnTracesOnly:
+    """The default: every caller sees only their own traces."""
+
+    def sees_every_trace(self, caller: Caller | None) -> bool:
+        return False
+
+
+@dataclass(frozen=True)
+class TraceAdministrators:
+    """These usernames see every caller's traces."""
+
+    usernames: frozenset[str]
+
+    def __init__(self, usernames: Sequence[str] | frozenset[str]) -> None:
+        object.__setattr__(self, "usernames", frozenset(usernames))
+
+    def sees_every_trace(self, caller: Caller | None) -> bool:
+        return caller is not None and caller.username is not None and caller.username in self.usernames
 
 
 class TraceSink(Protocol):

@@ -17,6 +17,7 @@ _EXPORTS = {
     "single_user_policy": "stores",
     **{name: "tools" for name in ("list_models", "describe_model", "search_semantics", "describe",
                                   "compile_query", "run_query", "query_values", "explain_lineage",
+                                  "show_trace", "list_traces",
                                   "QueryFilter")},
     **{name: "evaluation" for name in ("run_evaluation", "answer_question", "list_suites", "load_suite", "read_suite", "save_suite",
                                        "EvaluationReport", "EvaluationError")},

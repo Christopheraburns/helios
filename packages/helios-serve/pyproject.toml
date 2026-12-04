@@ -49,6 +49,8 @@ describe = "helios_serve.tools:describe"
 compile_query = "helios_serve.tools:compile_query"
 run_query = "helios_serve.tools:run_query"
 explain_lineage = "helios_serve.tools:explain_lineage"
+show_trace = "helios_serve.tools:show_trace"
+list_traces = "helios_serve.tools:list_traces"
 
 # helios eval: run an evaluation suite through the tools.
 [project.entry-points."helios.commands"]

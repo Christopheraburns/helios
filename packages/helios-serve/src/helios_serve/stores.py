@@ -2,7 +2,7 @@
 
 ``Stores.from_settings(settings)`` is a host's usual start. Every part can be replaced,
 which is how a host adds its own rules: ``visibility`` decides which models a caller may
-see, ``data_policy`` which queries may run, ``audit`` where tool records go, and
+see, ``data_policy`` which queries may run, ``trace_access`` who sees every caller's traces, ``audit`` where tool records go, and
 ``engines`` / ``catalogs`` how a connection or a catalog is built.
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from helios_cortex.audit_sink import AuditSink
 from helios_cortex.data_authorization import DataPolicy
 from helios_cortex.ossie import SemanticModel
+from helios_cortex.traces import OwnTracesOnly, TraceAccess
 from helios_cortex.visibility import AllModels, ModelVisibility
 
 if TYPE_CHECKING:
@@ -136,6 +137,8 @@ class Stores:
     audit: AuditSink | None = None
     # Records tool calls as traces (trace burndown T.3): None records none.
     traces: Tracer | None = None
+    # Who may see every caller's traces (trace burndown T.8): by default nobody.
+    trace_access: TraceAccess = field(default_factory=OwnTracesOnly)
     # None in the constructor means the default, which __post_init__ fills in: never None after.
     engines: Callable[[str | None], Engine | None] = None  # type: ignore[assignment]
     catalogs: Callable[[], object | None] = None  # type: ignore[assignment]

@@ -32,6 +32,8 @@ Every tool is `tool(caller, stores, **arguments) -> dict`, with keyword argument
 | `compile_query` | SQL for `metrics`, `dimensions`, `filters`, in `dialect` (default: the model's own connection's) |
 | `run_query` | the query's `columns` and `rows`, run on the model's connection as the caller |
 | `explain_lineage` | a `column`'s lineage from a catalog that has it (Atlas in helios-cloudera) |
+| `show_trace` | how an answer was reached, as a JSON document: the question, matches, model, SQL and a result summary (never rows); the caller's latest trace when `trace_id` is omitted |
+| `list_traces` | the caller's traces, newest first, filtered by `since` (`24h`, or an ISO time), `contains`, `status` |
 
 Only published models are served; an unreviewed proposal never is. A tool returns
 `{"error": code, "message": ..., "retryable": ...}` for anything the caller can fix
@@ -40,7 +42,8 @@ rather than raising.
 `Stores` holds what the tools read, and each part is the host's to replace:
 `visibility` (which models a caller may see), `data_policy` (which queries may run;
 by default only those the warehouse runs as the caller), `audit` (where a record of
-each call goes, with administrator-only diagnostics for errors), `engines` and
+each call goes, with administrator-only diagnostics for errors), `trace_access` (who
+sees every caller's traces: nobody by default; `TraceAdministrators(["auditor"])`), `engines` and
 `catalogs` (how a connection or a catalog is built).
 
 ## The tool registry

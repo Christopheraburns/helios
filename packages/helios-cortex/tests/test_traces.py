@@ -251,3 +251,23 @@ def test_a_caller_may_carry_its_session():
     assert Caller("alice", session_id="a") == Caller("alice", session_id="b")    # the same person
     with pytest.raises(ValueError, match="session_id"):
         Caller("alice", session_id=" ")
+
+
+def test_a_trace_belongs_to_a_username_a_token_or_the_service():
+    from helios_cortex.traces import trace_owner
+
+    assert trace_owner(Caller("alice", "jwt")) == "alice"
+    by_token = trace_owner(Caller(token="secret-jwt"))
+    assert by_token.startswith("token:") and "secret" not in by_token
+    assert by_token != trace_owner(Caller(token="other-jwt"))
+    assert trace_owner(None) is None and trace_owner(Caller()) is None
+
+
+def test_only_the_hooks_administrators_see_every_trace():
+    from helios_cortex.traces import OwnTracesOnly, TraceAdministrators
+
+    assert not OwnTracesOnly().sees_every_trace(Caller("root"))
+    admins = TraceAdministrators(["auditor"])
+    assert admins.sees_every_trace(Caller("auditor"))
+    assert not admins.sees_every_trace(Caller("alice")) and not admins.sees_every_trace(None)
+    assert not admins.sees_every_trace(Caller(token="auditor"))

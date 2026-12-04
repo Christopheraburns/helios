@@ -7,6 +7,8 @@
     compile_query      metrics + dimensions + filters to SQL
     run_query          compile and run it on the warehouse, as the caller
     explain_lineage    a column's lineage, from a catalog that has it
+    show_trace         how an answer was reached: one trace, the caller's latest by default
+    list_traces        the caller's traces, newest first
 
 Each is marked with ``@tool`` (its effect and the description an agent reads) and
 registered under the ``helios.tools`` entry point; ``helios_serve.load_registry()``
@@ -30,7 +32,7 @@ import re
 import time
 import traceback
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Required, TypedDict, cast
+from typing import Annotated, Any, Literal, Required, TypedDict, cast
 
 from helios_cortex.audit_sink import AuditRecord, record_safely, sql_fingerprint
 from helios_cortex.caller import (
@@ -44,10 +46,12 @@ from helios_cortex.compiler import CompileError, Compiler, Filter, FilterValueTy
 from helios_cortex.data_authorization import DataAction, DataResource
 from helios_cortex.engines import SqlDialect, dialect_named
 from helios_cortex.ossie import SemanticModel
+from helios_cortex.traces import EVERYONE, TraceQuery, TraceStore, is_trace_id, trace_owner
 from helios_cortex.visibility import ModelNotVisible, require_visible
 
 from helios_serve.registry import Effect, tool
 from helios_serve.stores import ModelNotAvailable, Stores, model_connection
+from helios_serve.trace_view import parse_since, summary_document, trace_document
 from helios_serve.tracing import observe, start_observing, stop_observing
 
 LOGGER = logging.getLogger(__name__)
@@ -155,18 +159,21 @@ def _hooks_caller(caller: Caller | None) -> Caller:
     return caller if caller is not None else Caller()
 
 
-def audited(name: str):
+def audited(name: str, *, traced: bool = True):
     """Record each call of the tool ``name`` to ``stores.audit``: success, denied (an
-    error code in DENIED) or error, with rows and a SQL fingerprint for a query that ran."""
+    error code in DENIED) or error, with rows and a SQL fingerprint for a query that ran;
+    and, when ``traced``, to ``stores.traces``. Looking at traces is audited, not traced: it
+    would otherwise become the caller's latest trace."""
     def decorate(function):
         @functools.wraps(function)
         def wrapped(caller: Caller | None, stores: Stores, **arguments: Any) -> Any:
             started = time.perf_counter()
-            started_at = stores.traces.now() if stores.traces is not None else None
+            started_at = stores.traces.now() if stores.traces is not None and traced else None
             base: dict[str, Any] = {"action": name, "model": arguments.get("model"), "caller": _username(caller)}
+            passed = arguments if not traced else {k: v for k, v in arguments.items() if k != "trace_id"}
             token = start_observing()
             try:
-                result = function(caller, stores, **{k: v for k, v in arguments.items() if k != "trace_id"})
+                result = function(caller, stores, **passed)
             except Exception as exc:
                 LOGGER.exception("tool %s failed: %s", name, type(exc).__name__)
                 elapsed = (time.perf_counter() - started) * 1000
@@ -591,3 +598,79 @@ def explain_lineage(caller: Caller | None, stores: Stores, *,
     if lineage is None:
         return error("semantic_not_found", f"{column} was not found in the catalog")
     return lineage.as_dict()
+
+
+# ---------------------------------------------------------------------------- traces
+MAX_TRACES = 100
+TraceFormat = Annotated[Literal["json"], "json: the trace document. Pictures (svg, mermaid, html) come later."]
+
+
+def _readable_traces(stores: Stores) -> TraceStore | None:
+    """The store to read, with this process's queued traces written first, so the trace of
+    the answer just given is there; None when traces are not kept."""
+    tracer = stores.traces
+    if tracer is None or tracer.store is None:
+        return None
+    if tracer.writer is not None:
+        tracer.writer.flush(timeout=2.0)
+    return tracer.store
+
+
+NO_TRACES = "this server keeps no traces; set [trace] store to keep them"
+
+
+@tool(effect=Effect.READ,
+      description="Show how an answer was reached: the question, the semantic matches, the model, the SQL that ran "
+                  "and a summary of the result (row count and columns, never the rows), step by step. Omit trace_id "
+                  "for your latest trace, such as when the user asks how you got an answer.")
+@audited("show_trace", traced=False)
+def show_trace(caller: Caller | None, stores: Stores, *,
+               trace_id: Annotated[str | None, "The trace to show, as a tool result returned it; omit it for your "
+                                               "latest trace."] = None,
+               format: TraceFormat = "json") -> dict[str, Any]:
+    """One trace as a document; the caller's own unless the host's TraceAccess trusts them."""
+    store = _readable_traces(stores)
+    if store is None:
+        return error("traces_unavailable", NO_TRACES)
+    owner = trace_owner(caller)
+    everyone = stores.trace_access.sees_every_trace(caller)
+    if trace_id is None:
+        session = caller.session_id if caller is not None else None
+        latest = (store.latest(owner, session_id=session) if session else None) or store.latest(owner)
+        if latest is None:
+            return error("trace_not_found", "you have no traces yet")
+        trace_id = latest.trace_id
+    if not is_trace_id(trace_id):
+        return error("invalid_trace_id", "a trace id is t- and 32 hex digits, as a tool result returned it")
+    trace = store.get(trace_id)
+    if trace is None or not (everyone or trace.header.owner == owner):
+        return error("trace_not_found", f"no trace {trace_id} of yours")   # someone else's reads as missing
+    return {"format": format, "trace": trace_document(trace, every_step=everyone)}
+
+
+@tool(effect=Effect.READ, description="List your traces, newest first: each question asked and how its answer went.")
+@audited("list_traces", traced=False)
+def list_traces(caller: Caller | None, stores: Stores, *,
+                since: Annotated[str | None, "Only traces started since: 30m, 24h, 7d, or an ISO 8601 time."] = None,
+                contains: Annotated[str | None, "Only traces whose question contains this text."] = None,
+                status: Annotated[Literal["open", "ok", "recovered", "failed"] | None,
+                                  "Only traces that ended so: ok, recovered (an error, then success), failed, or "
+                                  "open (no steps yet)."] = None,
+                limit: Annotated[int, f"At most this many (1 to {MAX_TRACES})."] = 20,
+                all_callers: Annotated[bool, "Every caller's traces, for an administrator or auditor."] = False,
+                ) -> dict[str, Any]:
+    """The caller's traces (every caller's, for one the host's TraceAccess trusts)."""
+    store = _readable_traces(stores)
+    if store is None:
+        return error("traces_unavailable", NO_TRACES)
+    if all_callers and not stores.trace_access.sees_every_trace(caller):
+        return error("authorization_denied", "only an administrator or auditor may list every caller's traces")
+    assert stores.traces is not None  # it has a store
+    try:
+        start = parse_since(since, stores.traces.now()) if since else None
+    except ValueError:
+        return error("invalid_argument", "since is a duration such as 30m, 24h or 7d, or an ISO 8601 time")
+    query = TraceQuery(owner=EVERYONE if all_callers else trace_owner(caller), since=start, contains=contains or None,
+                       status=status, limit=min(max(limit, 1), MAX_TRACES))
+    found = [summary_document(s) for s in store.list(query)]
+    return {"traces": found, "count": len(found)}

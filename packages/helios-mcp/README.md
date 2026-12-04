@@ -95,7 +95,8 @@ A token for a `token` connection is never written into these files: set
 ## What it serves
 
 Every tool in helios-serve's registry: `list_models`, `describe_model`,
-`search_semantics`, `describe`, `compile_query`, `run_query`, and `explain_lineage` when
+`search_semantics`, `describe`, `compile_query`, `run_query`, `show_trace` and `list_traces`
+(which answer when `[trace] store` is set), and `explain_lineage` when
 a catalog with lineage is installed (helios-cloudera's Atlas). Names, descriptions and
 input schemas are the registry's; every tool is marked `readOnlyHint` (none changes
 data). Arguments are checked against the schema before a tool runs, and a tool's error

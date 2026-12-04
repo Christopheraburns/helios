@@ -142,11 +142,24 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
 
 ## T1 Viewing (4.75)
 
-- [ ] **T.8** `show_trace(trace_id?, format?)` (no id: the caller's latest) and
+- [x] **T.8** `show_trace(trace_id?, format?)` (no id: the caller's latest) and
   `list_traces(since?, contains?, status?, limit?)`, scoped to the caller; a host hook decides who
   may see every caller's traces (an administrator or auditor). Read effect. With OpenTelemetry
   only (no store), they answer from T.13's recent buffer and say that older traces are in the
   tracing backend. — 1d
+  *(Done 2026-12-04: `show_trace` and `list_traces` in `helios_serve.tools`, Read effect,
+  audited but never traced (looking would otherwise become the caller's latest trace). The
+  trace document (`helios_serve.trace_view.trace_document`, version 1) is what T.9's renderers
+  take; `format` is `json` until they arrive. Before reading, the tools flush this process's
+  writer, so the trace of the answer just given is there. Ownership is `trace_owner(caller)`:
+  the username, else a short hash of a token-only caller's token (they no longer share the
+  service's traces), else the service. Another caller's trace reads as missing; a step another
+  caller attached from another process is hidden from the owner and counted (`hidden_steps`).
+  The hook is `Stores.trace_access` (`TraceAccess`; `OwnTracesOnly` by default,
+  `TraceAdministrators([...])`), which lets `show_trace` open any trace and
+  `list_traces(all_callers=True)` list everyone's. `since` takes `30m`/`24h`/`7d` or an ISO time.
+  Without a store the tools answer `traces_unavailable`; the OpenTelemetry-only buffer is T.13's.
+  Tests: `test_trace_tools.py` (11), `test_traces.py`, `test_tool_registry.py`.)*
 - [ ] **T.9** Renderers, each a pure function of the trace document, with golden-file tests:
   **SVG** in pure Python with no dependencies (lanes: question, matches, request, model path, SQL,
   result; the join path as a small layered drawing; inferred steps drawn differently; "result

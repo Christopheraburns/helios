@@ -1,4 +1,4 @@
-"""The tool registry over the ``helios.tools`` entry point (burndown 6.3): the seven tools
+"""The tool registry over the ``helios.tools`` entry point (burndown 6.3): the nine tools
 with their descriptions, input schemas from type hints and effects; explain_lineage only
 beside a catalog with lineage; a broken registration fails loudly."""
 import importlib.util
@@ -14,13 +14,13 @@ from helios_serve.registry import input_schema, schema_for, tool_from
 
 from test_tools import ALICE
 
-SEVEN = {"list_models", "describe_model", "search_semantics", "describe", "compile_query", "run_query",
-         "explain_lineage"}
+TOOLS = {"list_models", "describe_model", "search_semantics", "describe", "compile_query", "run_query",
+         "explain_lineage", "show_trace", "list_traces"}
 
 
-def test_the_registry_lists_seven_tools_with_a_lineage_catalog():
-    assert set(load_registry(catalog_capabilities={"lineage"})) == SEVEN
-    assert set(load_registry(catalog_capabilities=())) == SEVEN - {"explain_lineage"}
+def test_the_registry_lists_every_tool_with_a_lineage_catalog():
+    assert set(load_registry(catalog_capabilities={"lineage"})) == TOOLS
+    assert set(load_registry(catalog_capabilities=())) == TOOLS - {"explain_lineage"}
 
 
 def test_explain_lineage_is_offered_when_an_installed_catalog_has_lineage():
@@ -61,7 +61,7 @@ def test_only_run_query_executes_sql():
     assert {t.name for t in registry.tools() if t.effect.executes_sql} == {"run_query"}
     assert registry["run_query"].effect is Effect.QUERY
     # The read-only metadata server (Daedalus, D.4): every tool but run_query.
-    assert {t.name for t in registry.tools(effects={"read"})} == SEVEN - {"run_query"}
+    assert {t.name for t in registry.tools(effects={"read"})} == TOOLS - {"run_query"}
 
 
 def test_each_tool_is_described_for_an_agent():
@@ -95,7 +95,8 @@ def test_input_schemas_come_from_the_type_hints():
     assert "dialect" in registry["compile_query"].input_schema["properties"]
     assert list(registry["list_models"].input_schema["properties"]) == ["trace_id"]
     assert registry["compile_query"].input_schema["required"] == ["question", "metrics"]
-    assert all("trace_id" in e.input_schema["properties"] for e in registry.values())
+    assert all("trace_id" in e.input_schema["properties"] for e in registry.values() if e.name != "list_traces")
+    assert registry["show_trace"].input_schema["required"] == []                # no id: the caller's latest
     assert registry["search_semantics"].input_schema["required"] == ["question"]
     for entry in registry.values():
         for node in _walk(entry.input_schema):
