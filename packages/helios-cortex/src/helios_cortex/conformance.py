@@ -2,7 +2,8 @@
 must pass, Helios's own and anyone else's.
 
 A backend's tests subclass a suite and provide one fixture that returns a fresh, empty
-backend; pytest collects the inherited tests:
+backend; pytest collects the inherited tests (``TraceStoreConformance`` takes a ``trace_store``
+fixture, for a TraceStore with no traces):
 
     import pytest
     from helios_cortex.conformance import ArtifactStorageConformance, RegistryConformance
@@ -47,9 +48,10 @@ from helios_cortex.registry import (
     RevisionConflict,
     SemanticRevision,
 )
+from helios_cortex.traces import EVERYONE, TraceQuery
 from helios_cortex.visibility import visible_models
 
-__all__ = ["ArtifactStorageConformance", "RegistryConformance"]
+__all__ = ["ArtifactStorageConformance", "RegistryConformance", "TraceStoreConformance"]
 
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 RACERS = 10
@@ -362,3 +364,122 @@ class ArtifactStorageConformance:
             runs.write("../escape", "harvest", {})
         with pytest.raises(ValueError, match="unknown run document"):
             runs.write("20261101T120000Z", "notes", {})
+
+
+# ---------------------------------------------------------------- trace stores
+
+def _trace_header(trace_id, owner="alice", minutes=0, question="all flight history on AFL538", session_id=None):
+    from helios_cortex.traces import QuestionRecord, TraceHeader
+
+    record = QuestionRecord(text=question) if question else QuestionRecord()
+    return TraceHeader(trace_id=trace_id, owner=owner, started_at=T0 + timedelta(minutes=minutes),
+                       question=record, model="horus_lake", session_id=session_id)
+
+
+def _trace_step(trace_id, seq, outcome="ok", tool="run_query"):
+    from helios_cortex.traces import Column, ResultSummary, TraceStep
+
+    return TraceStep(trace_id=trace_id, seq=seq, tool=tool, outcome=outcome,
+                     started_at=T0 + timedelta(seconds=seq), duration_ms=100.0,
+                     request={"metrics": ["position_observations"]},
+                     observed={"fact": "aircraft_positions", "joins": []},
+                     sql_fingerprint="f" * 64, dialect="trino",
+                     result=ResultSummary(row_count=5, columns=(Column("callsign", "varchar"),)))
+
+
+class TraceStoreConformance:
+    """The TraceStore contract (helios_cortex.traces). Subclasses provide a ``trace_store``
+    fixture: a store with no traces."""
+
+    @pytest.fixture
+    def trace_store(self):
+        raise NotImplementedError("a conformance subclass provides the trace_store fixture")
+
+    def test_a_trace_is_stored_with_its_steps_in_order(self, trace_store):
+        trace_store.write([_trace_header("t-1")], [_trace_step("t-1", 1), _trace_step("t-1", 0, tool="search_semantics")])
+        trace = trace_store.get("t-1")
+        assert trace is not None and trace.header == _trace_header("t-1")
+        assert [(s.seq, s.tool) for s in trace.steps] == [(0, "search_semantics"), (1, "run_query")]
+        assert trace.steps[1] == _trace_step("t-1", 1)
+        assert trace.steps[1].request == {"metrics": ["position_observations"]}
+        assert trace.steps[1].result.columns[0].name == "callsign"
+        assert trace_store.get("t-missing") is None
+
+    def test_writing_a_batch_again_changes_nothing(self, trace_store):
+        batch = ([_trace_header("t-1")], [_trace_step("t-1", 0), _trace_step("t-1", 1)])
+        trace_store.write(*batch)
+        trace_store.write(*batch)
+        assert len(trace_store.get("t-1").steps) == 2
+        assert len(trace_store.list(TraceQuery(owner="alice"))) == 1
+
+    def test_a_step_may_arrive_before_its_trace(self, trace_store):
+        trace_store.write([], [_trace_step("t-1", 0)])
+        assert trace_store.get("t-1") is None
+        trace_store.write([_trace_header("t-1")], [_trace_step("t-1", 1, "error")])
+        assert [s.seq for s in trace_store.get("t-1").steps] == [0, 1]
+        assert trace_store.get("t-1").status == "failed"
+
+    def test_latest_is_the_owners_newest_trace_in_a_session_and_window(self, trace_store):
+        trace_store.write([_trace_header("t-old", minutes=0, session_id="s1"),
+                           _trace_header("t-new", minutes=5, session_id="s2"),
+                           _trace_header("t-bob", owner="bob", minutes=9),
+                           _trace_header("t-svc", owner=None, minutes=7)], [])
+        assert trace_store.latest("alice").trace_id == "t-new"
+        assert trace_store.latest("alice", session_id="s1").trace_id == "t-old"
+        assert trace_store.latest("alice", since=T0 + timedelta(minutes=6)) is None
+        assert trace_store.latest(None).trace_id == "t-svc"
+        assert trace_store.latest("carol") is None
+
+    def test_a_list_is_scoped_to_its_owner_newest_first(self, trace_store):
+        trace_store.write([_trace_header("t-1", minutes=1), _trace_header("t-2", minutes=2),
+                           _trace_header("t-bob", owner="bob", minutes=3),
+                           _trace_header("t-svc", owner=None, minutes=4)], [])
+        assert [s.trace_id for s in trace_store.list(TraceQuery(owner="alice"))] == ["t-2", "t-1"]
+        assert [s.trace_id for s in trace_store.list(TraceQuery(owner=None))] == ["t-svc"]
+        assert [s.trace_id for s in trace_store.list(TraceQuery(owner=EVERYONE))] == ["t-svc", "t-bob", "t-2", "t-1"]
+        assert [s.trace_id for s in trace_store.list(TraceQuery(owner=EVERYONE, limit=2))] == ["t-svc", "t-bob"]
+
+    def test_a_list_filters_by_time_session_status_and_question(self, trace_store):
+        trace_store.write([_trace_header("t-afl", minutes=1, session_id="s1"),
+                           _trace_header("t-vessel", minutes=2, question="vessels in Hormuz today"),
+                           _trace_header("t-hidden", minutes=3, question=None)],
+                          [_trace_step("t-afl", 0, "rejected"), _trace_step("t-afl", 1),
+                           _trace_step("t-vessel", 0)])
+
+        def ids(**fields):
+            return [s.trace_id for s in trace_store.list(TraceQuery(owner="alice", **fields))]
+
+        assert ids(since=T0 + timedelta(minutes=2)) == ["t-hidden", "t-vessel"]
+        assert ids(until=T0 + timedelta(minutes=2)) == ["t-afl"]
+        assert ids(session_id="s1") == ["t-afl"]
+        assert ids(status="recovered") == ["t-afl"]
+        assert ids(status="open") == ["t-hidden"]
+        assert ids(contains="afl538") == ["t-afl"]           # case is ignored
+        assert ids(contains="HORMUZ") == ["t-vessel"]
+        assert ids(contains="a") == ["t-vessel", "t-afl"]   # a withheld question matches no text
+
+    def test_a_summary_counts_steps_without_loading_them(self, trace_store):
+        trace_store.write([_trace_header("t-1")], [_trace_step("t-1", 0, "rejected"), _trace_step("t-1", 1)])
+        [summary] = trace_store.list(TraceQuery(owner="alice"))
+        assert (summary.trace_id, summary.status, summary.step_count, summary.pinned) == ("t-1", "recovered", 2, False)
+        assert summary.question.text == "all flight history on AFL538"
+        assert summary.model == "horus_lake"
+        assert summary.duration_ms == 1100.0
+
+    def test_a_pin_holds_until_it_is_released(self, trace_store):
+        from helios_cortex.traces import Pin
+
+        trace_store.write([_trace_header("t-1")], [])
+        hold = Pin(by="auditor", at=T0, reason="legal hold 2026-114")
+        assert trace_store.pin("t-1", hold)
+        assert trace_store.get("t-1").pin == hold
+        assert trace_store.list(TraceQuery(owner="alice"))[0].pinned
+        assert trace_store.unpin("t-1")
+        assert trace_store.get("t-1").pin is None
+        assert not trace_store.unpin("t-1")
+        assert not trace_store.pin("t-missing", hold)
+
+    def test_concurrent_writers_all_land(self, trace_store):
+        trace_store.write([_trace_header("t-1")], [])
+        _race(RACERS, lambda i: trace_store.write([], [_trace_step("t-1", i)]))
+        assert [s.seq for s in trace_store.get("t-1").steps] == list(range(RACERS))

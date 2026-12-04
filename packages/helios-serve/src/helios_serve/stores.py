@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from helios_cortex.artifacts import ArtifactStore
     from helios_cortex.engines import Engine
     from helios_cortex.settings import Settings
+    from helios_cortex.trace_store import TraceWriter
 
 PUBLISHED = "published"
 PINNED = "published revision"
@@ -132,6 +133,8 @@ class Stores:
     visibility: ModelVisibility = field(default_factory=AllModels)
     data_policy: DataPolicy = field(default_factory=DataPolicy)
     audit: AuditSink | None = None
+    # Where tool calls are traced (trace burndown): None records no traces.
+    traces: TraceWriter | None = None
     # None in the constructor means the default, which __post_init__ fills in: never None after.
     engines: Callable[[str | None], Engine | None] = None  # type: ignore[assignment]
     catalogs: Callable[[], object | None] = None  # type: ignore[assignment]

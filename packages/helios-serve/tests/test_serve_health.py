@@ -117,3 +117,27 @@ def test_aggregate_status():
     assert aggregate_status([c("registry", "healthy"), c("models", "unavailable")]) == "unavailable"
     assert aggregate_status([c("catalog", "unknown")]) == "unavailable"
     assert aggregate_status([]) == "unavailable"
+
+
+def test_trace_recording_is_reported_when_configured(stores):
+    from datetime import datetime, timezone
+
+    from helios_cortex.trace_store import MemoryTraceStore, TraceWriter
+    from helios_cortex.traces import TraceStep
+
+    assert "traces" not in statuses(health(stores))
+    writer = TraceWriter(MemoryTraceStore())
+    try:
+        traced = replace(stores, traces=writer)
+        assert statuses(health(traced))["traces"] == "healthy"
+        writer.close()
+        late = TraceStep(trace_id="t-1", seq=0, tool="run_query", outcome="ok",
+                         started_at=datetime(2026, 12, 4, tzinfo=timezone.utc))
+        writer.submit_step(late)                      # after close: dropped and counted
+        result = health(traced)
+        assert statuses(result)["traces"] == "degraded"
+        assert result["status"] == "degraded"
+        [component] = [c for c in result["components"] if c["id"] == "traces"]
+        assert component["description"].startswith("1 trace item(s) dropped")
+    finally:
+        writer.close()

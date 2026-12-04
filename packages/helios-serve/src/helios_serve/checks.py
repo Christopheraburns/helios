@@ -20,6 +20,9 @@ schema that needs an upgrade), ``unavailable`` or ``unknown`` (not checked: noth
 configured). The deployment is ``unavailable`` when the registry or the models are,
 since no tool can answer then; ``degraded`` when any checked component is not healthy;
 ``healthy`` otherwise. ``unknown`` components do not count.
+
+When the stores trace tool calls, a ``traces`` component reports the writer: ``degraded``
+once any trace item was dropped or lost (the answers were not affected).
 """
 from __future__ import annotations
 
@@ -125,6 +128,19 @@ def _catalog(stores: Stores) -> HealthComponent:
     return _probe("catalog", label, lambda: catalog, "The data catalog")
 
 
+def _traces(stores: Stores) -> HealthComponent:
+    label = "Trace recording"
+    if stores.traces is None:
+        return HealthComponent("traces", label, "unknown", "Tracing is not configured.")
+    stats = stores.traces.stats()
+    if stats.healthy:
+        return HealthComponent("traces", label, "healthy",
+                               f"{stats.written_steps} step(s) recorded; none dropped or lost.")
+    return HealthComponent("traces", label, "degraded",
+                           f"{stats.dropped} trace item(s) dropped (queue full) and {stats.lost} lost to "
+                           f"failed writes ({stats.failed_batches} batch(es)); queries are unaffected.")
+
+
 def health(stores: Stores, *, deep: bool = False) -> dict[str, Any]:
     """The deployment's health: the registry and the published models, and with ``deep``
     each configured warehouse connection and the catalog (each pinged with the service's
@@ -134,6 +150,8 @@ def health(stores: Stores, *, deep: bool = False) -> dict[str, Any]:
     components = [_registry(stores)]
     models, count = _models(stores)
     components.append(models)
+    if stores.traces is not None:
+        components.append(_traces(stores))
     if deep:
         components += _connections(stores)
         components.append(_catalog(stores))

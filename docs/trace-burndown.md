@@ -54,8 +54,14 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   with a required owner (`EVERYONE` only by a host hook), and `trace_status` (`open`, `ok`,
   `recovered`, `failed`). A step refuses `rows` anywhere in its request or observations. Tests:
   `test_traces.py`, 25.)*
-- [ ] **T.2** The in-memory store, and the asynchronous writer: a bounded queue, drop and count
+- [x] **T.2** The in-memory store, and the asynchronous writer: a bounded queue, drop and count
   when full, flush on shutdown; the dropped count is in `health`. — 0.5d
+  *(Done 2026-12-04: `helios_cortex.trace_store`: `MemoryTraceStore`, and `TraceWriter` (capacity
+  10,000, batches of 500 or after 1 s, the thread started by the first item and closed at exit;
+  `stats()` counts dropped (queue full or closed) and lost (a failed write) items, and logs only
+  the store error's type). Also `TraceStoreConformance` in `helios_cortex.conformance`, which
+  T.6 and T.7 must pass; `Stores.traces` and a `traces` component in `health`, degraded once
+  anything was dropped or lost. Tests: `test_trace_store.py`, `test_serve_health.py`.)*
 - [ ] **T.3** Recording: `@audited` writes a step per tool call (tool, started, duration, outcome,
   linkage, request, matches for `search_semantics`, compiled path and SQL for `compile_query` and
   `run_query`, row count, truncated, columns and types, result HMAC, error code). SQL text is
