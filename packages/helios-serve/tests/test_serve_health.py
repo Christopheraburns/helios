@@ -126,9 +126,11 @@ def test_trace_recording_is_reported_when_configured(stores):
     from helios_cortex.traces import TraceStep
 
     assert "traces" not in statuses(health(stores))
+    from helios_serve.tracing import Tracer
+
     writer = TraceWriter(MemoryTraceStore())
     try:
-        traced = replace(stores, traces=writer)
+        traced = replace(stores, traces=Tracer(writer=writer))
         assert statuses(health(traced))["traces"] == "healthy"
         writer.close()
         late = TraceStep(trace_id="t-1", seq=0, tool="run_query", outcome="ok",
@@ -139,5 +141,6 @@ def test_trace_recording_is_reported_when_configured(stores):
         assert result["status"] == "degraded"
         [component] = [c for c in result["components"] if c["id"] == "traces"]
         assert component["description"].startswith("1 trace item(s) dropped")
+        assert statuses(health(replace(stores, traces=Tracer(writer=None))))["traces"] == "unknown"
     finally:
         writer.close()

@@ -155,6 +155,51 @@ class LLMSettings(_Section):
         return self
 
 
+TraceExport = Literal["otel"]
+QuestionStorageName = Literal["text", "hmac", "none"]
+
+
+class TraceSettings(_Section):
+    """Where tool calls are traced (trace burndown T.3). ``store`` keeps traces where
+    ``show_trace`` can read them (``memory``; a SQL URL or ``lakehouse`` later), ``export``
+    sends them on (``otel``); either, both or neither. ``keys`` maps a key id to a secret
+    of at least 32 bytes (``openssl rand -hex 32``) for the keyed hashes; ``current_key``
+    names the one new hashes use (the only key, when there is one)."""
+
+    store: SecretStr | None = None          # secret: a database URL may carry a password
+    export: tuple[TraceExport, ...] = ()
+    question_storage: QuestionStorageName = "text"
+    keys: dict[str, SecretStr] = {}
+    current_key: str | None = None
+    inferred_window_seconds: int = 600      # a call without a trace joins one this recent
+
+    @field_validator("store", mode="before")
+    @classmethod
+    def _no_store(cls, value: Any) -> Any:
+        return None if value in ("", "none") else value
+
+    @field_validator("inferred_window_seconds")
+    @classmethod
+    def _window(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("inferred_window_seconds must be a positive number")
+        return value
+
+    @model_validator(mode="after")
+    def _keys(self) -> TraceSettings:
+        if self.current_key is None and len(self.keys) == 1:
+            object.__setattr__(self, "current_key", next(iter(self.keys)))   # frozen; filled once, here
+        if self.keys and self.current_key not in self.keys:
+            raise ValueError("trace current_key must name one of trace keys")
+        if self.question_storage == "hmac" and not self.keys:
+            raise ValueError("trace question_storage 'hmac' needs trace keys")
+        return self
+
+    @property
+    def enabled(self) -> bool:
+        return self.store is not None or bool(self.export)
+
+
 class EvidenceSettings(_Section):
     """Document search over crawled passages (moves to helios-crawl)."""
 
@@ -186,6 +231,7 @@ class Settings(BaseSettings):
     artifact_storage: ArtifactStorageSettings | None = None
     llm: LLMSettings = LLMSettings()
     evidence: EvidenceSettings = EvidenceSettings()
+    trace: TraceSettings = TraceSettings()
 
     def resolve_connection(self, ref: str | None = None) -> str | None:
         """The name of the connection ``ref`` (a ``DataSource.connection_ref``) means:

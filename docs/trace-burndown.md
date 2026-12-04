@@ -41,7 +41,7 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   the deployment's: in-memory (tests), SQL (PostgreSQL), or the lakehouse (helios-cloudera).
   *(2026-12-04)*
 
-## T0 Records and store (8.5)
+## T0 Records and store (9)
 
 - [x] **T.1** Records in helios-cortex: `Trace`, `TraceStep`, the `TraceStore` protocol (write
   steps, get, list for a caller, pin, unpin), and the **execution fingerprint** (SQL fingerprint +
@@ -62,12 +62,27 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   the store error's type). Also `TraceStoreConformance` in `helios_cortex.conformance`, which
   T.6 and T.7 must pass; `Stores.traces` and a `traces` component in `health`, degraded once
   anything was dropped or lost. Tests: `test_trace_store.py`, `test_serve_health.py`.)*
-- [ ] **T.3** Recording: `@audited` writes a step per tool call (tool, started, duration, outcome,
-  linkage, request, matches for `search_semantics`, compiled path and SQL for `compile_query` and
-  `run_query`, row count, truncated, columns and types, result HMAC, error code). SQL text is
-  stored once by fingerprint. In `hmac` and `none` modes the SQL's literals are replaced by
+- [x] **T.3** Recording, and choosing where traces go. A `[trace]` section in helios.toml (and
+  `HELIOS_TRACE__*`): `store` (`none`, `memory`; SQL URLs with T.6, `lakehouse` with T.7) and
+  `export` (`otel` with T.13) chosen independently, so a deployment can keep traces, emit
+  OpenTelemetry only, do both, or neither; `question_storage`; the HMAC keys and which is current.
+  `Stores.from_settings` builds the tracer from it. A write-only `TraceSink` protocol, which
+  `TraceStore` extends with reads. Then `@audited` records a step per tool call (tool, started,
+  duration, outcome, linkage, request, matches for `search_semantics`, model revision, compiled
+  fact, joins, dialect and SQL, the execution fingerprint, row count, truncated, columns, result
+  HMAC, error code), never failing the tool. A call that states a question starts a trace; one that
+  doesn't joins the caller's latest trace within ten minutes (inferred), else starts one with no
+  question. In `hmac` and `none` modes the SQL's literals and the filters' values are replaced by
   placeholders and the fingerprint is keyed: `WHERE callsign = 'AFL538'` says what was asked as
-  plainly as the question does. A test asserts that no row value reaches any store. — 1.5d
+  plainly as the question does. A test asserts that no row value reaches any store. — 2d
+  *(Done 2026-12-04: `TraceSettings` (`[trace]`), `helios_serve.tracing` (`Tracer`,
+  `tracer_from_settings`, `observe`), `TraceSink` and `trace_store_for` in helios-cortex. A tool
+  reports what it decided with `observe(...)` (model and revision from `_resolve`, dialect and
+  identity mode from `run_query`), collected by `@audited` through a context variable, so tool
+  results did not change. Linking within one process; across processes it needs T.4's explicit
+  `trace_id`. `QuestionRecord.absent()` for a trace no question started; `TraceStep.sql_text`.
+  `export = ["otel"]` and stores other than `memory` are refused with the item that brings them.
+  Tests: `test_tracing.py` (14).)*
 - [ ] **T.4** Linking (TD.2): `trace_id` returned and accepted; `question` required on the three
   tools (breaking); `Caller` gains an optional `session_id` for the inferred fallback; a step whose
   question differs from its trace's first question is flagged. — 1d *(Then: Daedalus passes the
@@ -88,7 +103,9 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
 
 - [ ] **T.8** `show_trace(trace_id?, format?)` (no id: the caller's latest) and
   `list_traces(since?, contains?, status?, limit?)`, scoped to the caller; a host hook decides who
-  may see every caller's traces (an administrator or auditor). Read effect. — 1d
+  may see every caller's traces (an administrator or auditor). Read effect. With OpenTelemetry
+  only (no store), they answer from T.13's recent buffer and say that older traces are in the
+  tracing backend. — 1d
 - [ ] **T.9** Renderers, each a pure function of the trace document, with golden-file tests:
   **SVG** in pure Python with no dependencies (lanes: question, matches, request, model path, SQL,
   result; the join path as a small layered drawing; inferred steps drawn differently; "result
@@ -105,18 +122,22 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   pinned traces and printing what it deletes; `health` and `helios check` report the oldest unpinned
   trace's age and warn past a threshold ("is pruning scheduled?"). No retention setting. — 0.5d
 
-## T2 Export and release (2)
+## T2 Export and release (2.5)
 
-- [ ] **T.13** OpenTelemetry exporter, `helios-serve[otel]`: a trace is an OTel trace and each step
-  a span, using the GenAI and database semantic conventions where they fit, with the same
-  question and SQL rules as the store (T.3). An addition to a `TraceStore`, not a replacement:
-  `show_trace` reads from the store. — 1d
+- [ ] **T.13** OpenTelemetry, alone or beside a store (`[trace] export = ["otel"]`,
+  `helios-serve[otel]`): a trace is an OTel trace and each step a span, using the GenAI and
+  database semantic conventions where they fit, with the same question and SQL rules as the store
+  (T.3). Configured by the standard `OTEL_EXPORTER_OTLP_*` and `OTEL_SERVICE_NAME` variables; spans
+  go through OpenTelemetry's own batch processor (bounded, drops rather than blocks), not
+  `TraceWriter`, and `health` reports its drops separately. With no store, each process keeps a
+  small recent buffer (the last few minutes per caller, bounded) so "show me how you got that"
+  still works. — 1.5d
 - [ ] **T.14** Docs and release: a tracing guide (what is recorded, never rows, the question
   modes, keys and rotation, retention is the deployer's, pin, the backends' layouts, OTel), the
   README, and **0.4.0** with the breaking change (`question` required) in the changelog. — 1d
   *(Then: Horus pins 0.4.0 and reinstalls `~/daedalus-helios`; see Horus `docs/CROSS-REPO.md`.)*
 
-Total 15.25 days.
+Total 16.25 days.
 
 ## Later
 

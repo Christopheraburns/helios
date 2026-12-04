@@ -226,3 +226,11 @@ def test_a_query_must_say_whose_traces():
         TraceQuery(owner="alice", limit=0)
     with pytest.raises(ValueError, match="timezone-aware"):
         TraceQuery(owner="alice", since=datetime(2026, 12, 4))
+
+
+def test_a_question_that_was_never_stated_is_not_a_withheld_one():
+    absent = QuestionRecord.absent()
+    assert not absent.stated and not absent.withheld
+    assert QuestionRecord.of("q?", "none", None).withheld
+    with pytest.raises(ValueError, match="not stated"):
+        QuestionRecord(text="q?", stated=False)

@@ -31,6 +31,7 @@ from helios_cortex.traces import (
     TraceHeader,
     TraceQuery,
     TraceStep,
+    TraceSink,
     TraceStore,
     TraceSummary,
 )
@@ -102,6 +103,14 @@ class MemoryTraceStore:
         return Trace(header, tuple(self._steps.get(trace_id, {}).values()), self._pins.get(trace_id))
 
 
+def trace_store_for(location: str) -> TraceStore:
+    """The TraceStore ``[trace] store`` names: ``memory`` for now; SQL URLs come with
+    burndown T.6 and ``lakehouse`` with T.7."""
+    if location == "memory":
+        return MemoryTraceStore()
+    raise ValueError(f"unknown trace store {location.split('://', 1)[0]!r}: this Helios knows 'memory'")
+
+
 # ---------------------------------------------------------------------------- writer
 
 
@@ -142,14 +151,14 @@ def _close_at_exit(ref: weakref.ref[TraceWriter]) -> None:
 
 
 class TraceWriter:
-    """Writes headers and steps to ``store`` in the background, in batches.
+    """Writes headers and steps to ``store`` (any TraceSink) in the background, in batches.
 
     ``capacity`` bounds the queue; ``batch_size`` and ``interval`` (seconds) decide when a
     batch is written: when it is full, or when its oldest item has waited ``interval``.
     The thread starts with the first item, and is closed (its queue written) when the
     process exits, or by ``close()``."""
 
-    def __init__(self, store: TraceStore, *, capacity: int = 10_000, batch_size: int = 500,
+    def __init__(self, store: TraceSink, *, capacity: int = 10_000, batch_size: int = 500,
                  interval: float = 1.0) -> None:
         if capacity < 1 or batch_size < 1 or interval <= 0:
             raise ValueError("capacity and batch_size must be at least 1, interval above 0")
@@ -281,4 +290,4 @@ class TraceWriter:
             self._written_steps += len(steps)
 
 
-__all__ = ["MemoryTraceStore", "TraceWriter", "TraceWriterStats"]
+__all__ = ["MemoryTraceStore", "TraceWriter", "TraceWriterStats", "trace_store_for"]

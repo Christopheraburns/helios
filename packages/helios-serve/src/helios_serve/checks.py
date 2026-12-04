@@ -133,6 +133,8 @@ def _traces(stores: Stores) -> HealthComponent:
     if stores.traces is None:
         return HealthComponent("traces", label, "unknown", "Tracing is not configured.")
     stats = stores.traces.stats()
+    if stats is None:
+        return HealthComponent("traces", label, "unknown", "Traces are not kept in a store.")
     if stats.healthy:
         return HealthComponent("traces", label, "healthy",
                                f"{stats.written_steps} step(s) recorded; none dropped or lost.")

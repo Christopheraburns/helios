@@ -160,14 +160,25 @@ def canonical_result(columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> b
 
 @dataclass(frozen=True)
 class QuestionRecord:
-    """What a trace keeps of a question, as the agent stated it (not the user's own words)."""
+    """What a trace keeps of a question, as the agent stated it (not the user's own words).
+    ``stated`` is False when no question was given (a tool call that takes none)."""
 
     text: str | None = None
     digest: Digest | None = None
+    stated: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.stated and (self.text is not None or self.digest is not None):
+            raise ValueError("a question that was not stated has no text or digest")
 
     @property
     def withheld(self) -> bool:
-        return self.text is None
+        """A question was given, but the store keeps only its hash, or nothing."""
+        return self.stated and self.text is None
+
+    @classmethod
+    def absent(cls) -> QuestionRecord:
+        return cls(stated=False)
 
     @classmethod
     def of(cls, question: str, storage: QuestionStorage | str, keys: TraceKeys | None) -> QuestionRecord:
@@ -283,7 +294,9 @@ class TraceStep:
 
     ``request`` is what the tool was asked (after validation), ``observed`` what it
     decided along the way: search matches, the compiled fact and joins. Neither may hold
-    row values. ``linkage`` says whether the caller passed the trace id (explicit) or the
+    row values. ``sql_text`` is the SQL as the question storage allows (with placeholders
+    for its literals unless questions are kept as text); stores keep each text once, by
+    ``sql_fingerprint``. ``linkage`` says whether the caller passed the trace id (explicit) or the
     step was attached to the caller's latest trace (inferred). ``question`` is set when
     this call stated a question of its own."""
 
@@ -298,6 +311,7 @@ class TraceStep:
     request: Mapping[str, Any] = field(default_factory=dict, compare=False, hash=False)
     observed: Mapping[str, Any] = field(default_factory=dict, compare=False, hash=False)
     sql_fingerprint: str | None = None
+    sql_text: str | None = None
     dialect: str | None = None
     execution: ExecutionFingerprint | None = None
     result: ResultSummary | None = None
@@ -425,15 +439,20 @@ class TraceQuery:
                 object.__setattr__(self, name, _utc(moment, name))
 
 
-class TraceStore(Protocol):
-    """Where a deployment keeps traces. Writes are idempotent: a header is keyed by its
-    trace id and a step by (trace id, seq), so a retried batch changes nothing. Partition
-    by the UTC day (``TraceHeader.day``, ``TraceStep.day``) so a deployer's retention job
-    can drop whole days; Helios itself deletes nothing on a schedule (TD.6)."""
+class TraceSink(Protocol):
+    """Somewhere traces go: a store, or an exporter that only sends them on. Writes are
+    idempotent: a header is keyed by its trace id and a step by (trace id, seq), so a
+    retried batch changes nothing."""
 
     def write(self, headers: Sequence[TraceHeader], steps: Sequence[TraceStep]) -> None:
-        """Store new traces and steps. A step may arrive before or after its header."""
+        """Take new traces and steps. A step may arrive before or after its header."""
         ...
+
+
+class TraceStore(TraceSink, Protocol):
+    """A sink that can be read back: where ``show_trace`` and ``list_traces`` look.
+    Partition by the UTC day (``TraceHeader.day``, ``TraceStep.day``) so a deployer's
+    retention job can drop whole days; Helios itself deletes nothing on a schedule (TD.6)."""
 
     def get(self, trace_id: str) -> Trace | None:
         """The trace with its steps and pin, or None. Callers check ownership (T.8)."""

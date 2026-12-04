@@ -48,6 +48,7 @@ from helios_cortex.visibility import ModelNotVisible, require_visible
 
 from helios_serve.registry import Effect, tool
 from helios_serve.stores import ModelNotAvailable, Stores, model_connection
+from helios_serve.tracing import observe, start_observing, stop_observing
 
 LOGGER = logging.getLogger(__name__)
 
@@ -154,16 +155,28 @@ def audited(name: str):
         @functools.wraps(function)
         def wrapped(caller: Caller | None, stores: Stores, **arguments: Any) -> Any:
             started = time.perf_counter()
+            started_at = stores.traces.now() if stores.traces is not None else None
             base: dict[str, Any] = {"action": name, "model": arguments.get("model"), "caller": _username(caller)}
+            token = start_observing()
             try:
                 result = function(caller, stores, **arguments)
             except Exception as exc:
                 LOGGER.exception("tool %s failed: %s", name, type(exc).__name__)
+                elapsed = (time.perf_counter() - started) * 1000
+                observed = stop_observing(token)
                 if stores.audit is not None:
                     record_safely(stores.audit, AuditRecord(**base, outcome="error", exception=type(exc).__name__,
-                                                            duration_ms=(time.perf_counter() - started) * 1000))
+                                                            duration_ms=elapsed))
+                if stores.traces is not None and started_at is not None:
+                    stores.traces.record(tool=name, caller=caller, arguments=arguments, result=None,
+                                         observed=observed, started_at=started_at, duration_ms=elapsed, raised=exc)
                 raise
+            observed = stop_observing(token)
             diagnostics = result.pop(DIAGNOSTICS, None) if isinstance(result, dict) else None
+            if stores.traces is not None and started_at is not None:
+                stores.traces.record(tool=name, caller=caller, arguments=arguments, result=result,
+                                     observed=observed, started_at=started_at,
+                                     duration_ms=(time.perf_counter() - started) * 1000)
             if stores.audit is not None:
                 code = result.get("error") if isinstance(result, dict) else None
                 rows = result.get("rows") if isinstance(result, dict) else None
@@ -200,6 +213,7 @@ def _resolve(caller: Caller | None, stores: Stores,
         source, semantic_model = stores.models.load(model)
     except (ModelNotVisible, ModelNotAvailable, LookupError) as exc:
         return error("model_not_found", str(exc.args[0]) if exc.args else str(exc))
+    observe(model=source.get("name"), revision_id=source.get("revision_id"))
     return source, semantic_model
 
 
@@ -453,6 +467,7 @@ def _run_query(caller: Caller | None, stores: Stores, *, metrics: list[str], dim
             access = stores.data_policy.can_access(_hooks_caller(caller), resource, DataAction.QUERY_EXECUTE)
             if not access.allowed:
                 return error("data_authorization_denied", access.reason)
+        observe(dialect=compiled.get("dialect"), identity_mode=engine.identity_mode)
         result = engine.query(compiled["sql"], caller, limit=safe_limit)
     except EngineAuthenticationError as exc:
         LOGGER.warning("the warehouse refused a query's credentials")

@@ -1,0 +1,192 @@
+"""Tool calls recorded as traces (trace burndown T.3): which trace a call joins, what a step
+keeps in each question-storage mode, and that no row value ever reaches the store."""
+import json
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from helios_cortex import Caller
+from helios_cortex.settings import Settings
+from helios_cortex.trace_store import MemoryTraceStore, TraceWriter
+from helios_cortex.traces import EVERYONE, TraceKeys, TraceQuery, canonical_result
+from helios_serve import Stores, tools
+from helios_serve.tracing import Tracer, placeholder_sql, tracer_from_settings
+
+ALICE = Caller("alice")
+BOB = Caller("bob")
+KEY = "k" * 64
+
+
+class Clock:
+    def __init__(self):
+        self.now = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, **delta):
+        self.now += timedelta(**delta)
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+def traced(stores, clock, storage="text", keys=True):
+    store = MemoryTraceStore()
+    ring = TraceKeys({"k1": KEY.encode()}, "k1") if keys else None
+    tracer = Tracer(writer=TraceWriter(store), store=store, keys=ring, question_storage=storage, clock=clock)
+    return replace(stores, traces=tracer), store
+
+
+def traces_of(stores, store, owner="alice"):
+    assert stores.traces.writer.flush()
+    return [store.get(s.trace_id) for s in store.list(TraceQuery(owner=owner))]
+
+
+def ask_revenue_by_region(stores):
+    tools.search_semantics(ALICE, stores, question="revenue by region")
+    return tools.run_query(ALICE, stores, metrics=["revenue"], dimensions=["shop.customers.c_region"],
+                           filters=[{"column": "shop.customers.c_region", "op": "=", "value": "east"}])
+
+
+def test_a_question_and_the_calls_after_it_make_one_trace(stores, clock):
+    stores, store = traced(stores, clock)
+    result = ask_revenue_by_region(stores)
+    [trace] = traces_of(stores, store)
+    assert trace.header.question.text == "revenue by region"
+    assert trace.header.model == "shop" and trace.header.revision_id
+    assert [(s.seq, s.tool, s.linkage, s.outcome) for s in trace.steps] == [
+        (0, "search_semantics", "explicit", "ok"), (1, "run_query", "inferred", "ok")]
+    search, query = trace.steps
+    assert {"kind": "metric", "name": "revenue", "dataset": "orders"} in search.observed["matches"]
+    assert query.observed["fact"] == "shop.orders" and query.observed["joins"] == ["shop.customers"]
+    assert query.observed["revision_id"] == trace.header.revision_id
+    assert query.sql_text == result["sql"] and query.dialect == "duckdb"
+    assert query.request["filters"][0]["value"] == "east"
+    assert query.result.row_count == 1 and [c.name for c in query.result.columns] == ["c_region", "revenue"]
+    assert stores.traces.keys.verify("result", canonical_result(result["columns"], result["rows"]), query.result.digest)
+    assert query.execution.identity == "service" and query.execution.revision_id == trace.header.revision_id
+    assert trace.status == "ok"
+
+
+def test_a_new_question_starts_a_new_trace(stores, clock):
+    stores, store = traced(stores, clock)
+    tools.search_semantics(ALICE, stores, question="revenue by region")
+    clock.advance(seconds=5)
+    tools.search_semantics(ALICE, stores, question="how many orders")
+    assert [t.header.question.text for t in traces_of(stores, store)] == ["how many orders", "revenue by region"]
+
+
+def test_callers_are_kept_apart_and_a_quiet_spell_ends_a_trace(stores, clock):
+    stores, store = traced(stores, clock)
+    tools.search_semantics(ALICE, stores, question="revenue by region")
+    tools.describe(BOB, stores, name="revenue")                          # bob's own trace, no question
+    clock.advance(minutes=11)
+    tools.describe(ALICE, stores, name="revenue")                        # too late to join alice's
+    alice = traces_of(stores, store)
+    assert [len(t.steps) for t in alice] == [1, 1]
+    assert not alice[0].header.question.stated and alice[1].header.question.text == "revenue by region"
+    [bob] = traces_of(stores, store, owner="bob")
+    assert not bob.header.question.stated and bob.steps[0].linkage == "explicit"
+
+
+def test_rejections_and_errors_are_steps_too(stores, clock):
+    stores, store = traced(stores, clock)
+    tools.search_semantics(ALICE, stores, question="profit")
+    tools.run_query(ALICE, stores, metrics=["profit"])
+    tools.run_query(ALICE, stores, metrics=["revenue"])
+    [trace] = traces_of(stores, store)
+    assert [(s.outcome, s.error_code) for s in trace.steps] == [
+        ("ok", None), ("rejected", "invalid_semantic_query"), ("ok", None)]
+    assert trace.status == "recovered"
+
+
+def test_a_tool_that_raises_is_recorded_and_still_raises(stores, clock):
+    stores, store = traced(stores, clock)
+
+    class Broken:
+        def sources(self):
+            raise RuntimeError("down")
+
+    stores.models = Broken()
+    with pytest.raises(RuntimeError):
+        tools.list_models(ALICE, stores)
+    [trace] = traces_of(stores, store)
+    assert (trace.steps[0].outcome, trace.steps[0].error_code) == ("error", "RuntimeError")
+
+
+@pytest.mark.parametrize("storage", ["hmac", "none"])
+def test_withheld_questions_withhold_the_values_and_literals_too(stores, clock, storage):
+    stores, store = traced(stores, clock, storage=storage)
+    result = ask_revenue_by_region(stores)
+    [trace] = traces_of(stores, store)
+    assert trace.header.question.withheld
+    assert (trace.header.question.digest is not None) is (storage == "hmac")
+    query = trace.steps[1]
+    assert query.request["filters"][0]["value"] == "?"
+    assert "east" not in query.sql_text and "?" in query.sql_text
+    assert query.sql_fingerprint.startswith("k1:")                     # keyed: a guess can't be checked
+    everything = json.dumps([repr(s) for s in trace.steps] + [repr(trace.header)])
+    assert "revenue by region" not in everything and "'east'" not in everything
+    assert result["sql"] not in everything
+
+
+def test_no_row_value_reaches_the_store(stores, clock):
+    stores, store = traced(stores, clock)
+    result = tools.run_query(ALICE, stores, metrics=["revenue", "order_count"], dimensions=["shop.customers.c_region"])
+    [trace] = traces_of(stores, store)
+    stored = repr(trace)
+    values = [v for row in result["rows"] for v in row if isinstance(v, str)]
+    assert values == [v for v in values if repr(v) not in stored] and len(values) == 4   # regions and revenues
+
+
+def test_without_keys_text_mode_keeps_no_hashes(stores, clock):
+    stores, store = traced(stores, clock, keys=False)
+    tools.run_query(ALICE, stores, metrics=["revenue"])
+    [trace] = traces_of(stores, store)
+    assert trace.steps[0].result.digest is None and len(trace.steps[0].sql_fingerprint) == 64
+
+
+def test_a_failing_tracer_never_fails_the_tool(stores, clock):
+    stores, _ = traced(stores, clock)
+    stores.traces.writer.submit_step = None        # recording blows up inside the tracer
+    assert tools.list_models(ALICE, stores)["models"]
+
+
+def test_placeholder_sql_removes_every_literal():
+    sql = "SELECT a FROM t WHERE callsign = 'AFL538' AND alt > 3000 LIMIT 100"
+    assert placeholder_sql(sql, "trino") == "SELECT a FROM t WHERE callsign = ? AND alt > ? LIMIT ?"
+    assert placeholder_sql("not sql at all (", "trino") is None
+
+
+def test_the_tracer_comes_from_the_trace_settings(tmp_path):
+    def settings(**trace):
+        return Settings(data_dir=tmp_path, trace=trace)
+
+    assert tracer_from_settings(settings()) is None
+    tracer = tracer_from_settings(settings(store="memory", keys={"k1": KEY}, question_storage="hmac"))
+    assert tracer.writer is not None and tracer.keys.current == "k1"
+    assert tracer.question_storage.value == "hmac"
+    with pytest.raises(ValueError, match="T.13"):
+        tracer_from_settings(settings(export=["otel"]))
+    with pytest.raises(ValueError, match="unknown trace store 'postgresql'"):
+        tracer_from_settings(settings(store="postgresql://svc:hunter2@db/traces"))
+    with pytest.raises(ValueError, match="needs trace keys"):
+        settings(store="memory", question_storage="hmac")
+
+
+def test_stores_from_settings_builds_the_tracer(tmp_path):
+    built = Stores.from_settings(Settings(data_dir=tmp_path, trace={"store": "memory"}))
+    assert isinstance(built.traces, Tracer)
+    assert Stores.from_settings(Settings(data_dir=tmp_path)).traces is None
+
+
+def test_every_caller_query_needs_an_explicit_scope(stores, clock):
+    stores, store = traced(stores, clock)
+    tools.list_models(ALICE, stores)
+    tools.list_models(BOB, stores)
+    assert stores.traces.writer.flush()
+    assert len(store.list(TraceQuery(owner=EVERYONE))) == 2
