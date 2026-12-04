@@ -10,7 +10,7 @@ reports them.
 
 ``MemoryTraceStore`` keeps everything in a dict, for tests and a laptop. It is the
 reference the conformance suite (``helios_cortex.conformance.TraceStoreConformance``)
-describes; real deployments use the SQL or lakehouse backends.
+describes; real deployments use the SQL store (SQLite or PostgreSQL).
 """
 from __future__ import annotations
 
@@ -104,8 +104,8 @@ class MemoryTraceStore:
 
 
 def trace_store_for(location: str) -> TraceStore:
-    """The TraceStore ``[trace] store`` names: ``memory`` for now; SQL URLs come with
-    burndown T.6 and ``lakehouse`` with T.7."""
+    """The TraceStore ``[trace] store`` names: ``memory`` for now; ``sqlite`` and SQL URLs come with
+    burndown T.6."""
     if location == "memory":
         return MemoryTraceStore()
     raise ValueError(f"unknown trace store {location.split('://', 1)[0]!r}: this Helios knows 'memory'")

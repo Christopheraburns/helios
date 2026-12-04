@@ -37,11 +37,18 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   deployment's (often legal) decision. *(2026-12-04, after comparing LangSmith, Langfuse, Phoenix
   and Palantir, and OMB M-26-14)*
 - [x] **TD.7** No state in the library beyond a bounded write queue: steps are written
-  asynchronously, dropped and counted when the queue is full, never slowing a query. The store is
-  the deployment's: in-memory (tests), SQL (PostgreSQL), or the lakehouse (helios-cloudera).
+  asynchronously, dropped and counted when the queue is full, never slowing a query.
   *(2026-12-04)*
+- [x] **TD.8** One store technology, independent of the data source: SQL through SQLAlchemy, as
+  the model registry is (SQLite at `<data_dir>/state/traces.db` by default, PostgreSQL for shared
+  or multi-replica deployments), plus in-memory for tests. Not the warehouse Helios queries: the
+  next deployment may be any engine Helios supports, or several; warehouses are often read-only
+  to Helios; and writing traces would need an identity of its own beside the callers'. A team
+  that wants traces in its lakehouse, SIEM or observability stack routes OpenTelemetry there
+  (T.13). The `TraceStore` protocol and its conformance suite stay, so a plugin can add a
+  backend. *(2026-12-04; replaces the lakehouse backend, T.7)*
 
-## T0 Records and store (9)
+## T0 Records and store (7.5)
 
 - [x] **T.1** Records in helios-cortex: `Trace`, `TraceStep`, the `TraceStore` protocol (write
   steps, get, list for a caller, pin, unpin), and the **execution fingerprint** (SQL fingerprint +
@@ -60,10 +67,10 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   10,000, batches of 500 or after 1 s, the thread started by the first item and closed at exit;
   `stats()` counts dropped (queue full or closed) and lost (a failed write) items, and logs only
   the store error's type). Also `TraceStoreConformance` in `helios_cortex.conformance`, which
-  T.6 and T.7 must pass; `Stores.traces` and a `traces` component in `health`, degraded once
+  T.6 must pass; `Stores.traces` and a `traces` component in `health`, degraded once
   anything was dropped or lost. Tests: `test_trace_store.py`, `test_serve_health.py`.)*
 - [x] **T.3** Recording, and choosing where traces go. A `[trace]` section in helios.toml (and
-  `HELIOS_TRACE__*`): `store` (`none`, `memory`; SQL URLs with T.6, `lakehouse` with T.7) and
+  `HELIOS_TRACE__*`): `store` (`none`, `memory`; `sqlite` and SQL URLs with T.6) and
   `export` (`otel` with T.13) chosen independently, so a deployment can keep traces, emit
   OpenTelemetry only, do both, or neither; `question_storage`; the HMAC keys and which is current.
   `Stores.from_settings` builds the tracer from it. A write-only `TraceSink` protocol, which
@@ -101,14 +108,17 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
 - [ ] **T.5** Snapshot ids per table read. Spike first: read them from Iceberg's metadata tables
   before the query, or pin the query to them (`FOR VERSION AS OF`), which makes the run
   reproducible by construction. Trino first; an engine without snapshots records none. — 1d
-- [ ] **T.6** SQL backend (PostgreSQL, SQLAlchemy): `traces`, `trace_steps`, `trace_sql`,
-  partitioned by day, with the `pinned` columns; the schema documented as a contract a deployer's
-  retention job can rely on. — 1.5d
-- [ ] **T.7** Lakehouse backend in helios-cloudera: steps produced to a Kafka topic; a documented
-  Iceberg layout (partitioned by day) and the Flink SQL a host deploys to write it; reads through
-  the Trino engine. Commits lag about a minute, so the serving process merges each caller's last
-  few minutes of steps from its own buffer (read your writes). — 2d *(Then: Horus creates the
-  topic, the job and the table.)*
+- [ ] **T.6** The SQL store (TD.8), through SQLAlchemy like the registry: `[trace] store =
+  "sqlite"` (the file `<data_dir>/state/traces.db`) or a SQLAlchemy URL (PostgreSQL through the
+  `postgres` extra). Tables `traces`, `trace_steps`, `trace_sql` (SQL text once per fingerprint)
+  and the pin columns, with a `day` column indexed for retention (PostgreSQL may partition on it);
+  migrations as the registry's; the schema documented as a contract a deployer's retention job can
+  rely on. Passes `TraceStoreConformance`. Docs: one process per SQLite file (and SQLite on a
+  network filesystem only with one writer); PostgreSQL for more. — 2d
+- [ ] ~~**T.7** Lakehouse backend in helios-cloudera~~ — **Cut 2026-12-04** (TD.8): it tied
+  Helios to one kind of data source, needed Kafka, a Flink job and a read-your-writes buffer for
+  its minute of lag, and wrote to a warehouse that may be read-only. Traces reach a lake through
+  OpenTelemetry instead.
 
 ## T1 Viewing (4.75)
 
@@ -148,7 +158,7 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   README, and **0.4.0** with the breaking change (`question` required) in the changelog. — 1d
   *(Then: Horus pins 0.4.0 and reinstalls `~/daedalus-helios`; see Horus `docs/CROSS-REPO.md`.)*
 
-Total 16.25 days.
+Total 14.75 days (T.7, 2 days, cut).
 
 ## Later
 

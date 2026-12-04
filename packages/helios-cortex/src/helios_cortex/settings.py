@@ -161,7 +161,7 @@ QuestionStorageName = Literal["text", "hmac", "none"]
 
 class TraceSettings(_Section):
     """Where tool calls are traced (trace burndown T.3). ``store`` keeps traces where
-    ``show_trace`` can read them (``memory``; a SQL URL or ``lakehouse`` later), ``export``
+    ``show_trace`` can read them (``memory``; ``sqlite`` or a SQL URL with T.6), ``export``
     sends them on (``otel``); either, both or neither. ``keys`` maps a key id to a secret
     of at least 32 bytes (``openssl rand -hex 32``) for the keyed hashes; ``current_key``
     names the one new hashes use (the only key, when there is one)."""

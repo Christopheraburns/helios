@@ -15,8 +15,8 @@ The ExecutionFingerprint names exactly what ran against exactly which data: the 
 the model revision, whose identity it ran as, and the snapshot of every table it read.
 Traces record it; a result cache can later key on it.
 
-Where traces are kept is the deployment's choice of TraceStore (in memory, SQL, the
-lakehouse). Helios keeps none of them in the library and owns no retention (TD.6).
+Traces are kept in a TraceStore: SQL (SQLite or PostgreSQL) or, for tests, in memory,
+independent of the data sources Helios queries (TD.8). Helios owns no retention (TD.6).
 """
 from __future__ import annotations
 
