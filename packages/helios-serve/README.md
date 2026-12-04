@@ -17,8 +17,8 @@ stores = Stores.from_settings(Settings())      # the registry and the published 
 alice = Caller("alice")                        # whoever the host says is asking
 
 tools.search_semantics(alice, stores, question="revenue by region")
-tools.compile_query(alice, stores, metrics=["revenue"], dimensions=["shop.customers.c_region"])
-tools.run_query(alice, stores, metrics=["revenue"], dimensions=["shop.customers.c_region"])
+tools.compile_query(alice, stores, question="revenue by region", metrics=["revenue"], dimensions=["shop.customers.c_region"])
+tools.run_query(alice, stores, question="revenue by region", metrics=["revenue"], dimensions=["shop.customers.c_region"])
 ```
 
 Every tool is `tool(caller, stores, **arguments) -> dict`, with keyword arguments:
@@ -53,7 +53,7 @@ from helios_serve import load_registry
 registry = load_registry()
 for tool in registry.tools():
     tool.name, tool.description, tool.input_schema, tool.effect   # what a server offers
-registry.call("run_query", alice, stores, metrics=["revenue"])     # same as tools.run_query
+registry.call("run_query", alice, stores, question="revenue?", metrics=["revenue"])     # same as tools.run_query
 ```
 
 `input_schema` is JSON Schema built from the function's type hints (`Annotated[T,

@@ -62,18 +62,18 @@ def stores(tmp_path, engine):
 
 # ---------------------------------------------------------------------------- filter values
 def test_a_quoted_number_becomes_a_number_for_an_integer_field(stores):
-    compiled = tools.compile_query(OWNER, stores, metrics=["Customer count"], dialect="hive",
+    compiled = tools.compile_query(OWNER, stores, question="q?", metrics=["Customer count"], dialect="hive",
                                    filters=[{"column": "crm.customers.customer_id", "op": "=", "value": "2002"}])
     assert "customers.customer_id = 2002" in compiled["sql"] and "'2002'" not in compiled["sql"]
 
 
 def test_a_value_of_the_wrong_type_is_refused_before_the_warehouse(stores, engine):
     for run in (tools.compile_query, tools.run_query):
-        refused = run(OWNER, stores, metrics=["Customer count"],
+        refused = run(OWNER, stores, question="q?", metrics=["Customer count"],
                       filters=[{"column": "crm.customers.customer_id", "op": "=", "value": "2001-10-01"}])
         assert refused["error"] == "invalid_filter_value_type" and refused["retryable"] is False
         assert "expects INTEGER" in refused["message"] and "without quotes" in refused["message"]
-    as_text = tools.compile_query(OWNER, stores, metrics=["customer_count"],
+    as_text = tools.compile_query(OWNER, stores, question="q?", metrics=["customer_count"],
                                   filters=[{"column": "crm.customers.region", "op": "=", "value": 12}])
     assert as_text["error"] == "invalid_filter_value_type" and "expects STRING" in as_text["message"]
     assert engine.queries == []
@@ -81,8 +81,8 @@ def test_a_value_of_the_wrong_type_is_refused_before_the_warehouse(stores, engin
 
 # ---------------------------------------------------------------------------- what an agent recovers from
 def test_unknown_names_say_how_to_recover(stores):
-    metric = tools.run_query(OWNER, stores, metrics=["total_store_sales"], dimensions=["item.item_category"])
-    field = tools.run_query(OWNER, stores, metrics=["Customer count"], dimensions=["item.item_category"])
+    metric = tools.run_query(OWNER, stores, question="q?", metrics=["total_store_sales"], dimensions=["item.item_category"])
+    field = tools.run_query(OWNER, stores, question="q?", metrics=["Customer count"], dimensions=["item.item_category"])
     assert metric["error"] == field["error"] == "invalid_semantic_query"
     assert "unknown metric" in metric["message"] and "search_semantics" in metric["message"]
     assert "unknown field item.item_category" in field["message"]
@@ -99,14 +99,14 @@ def test_the_published_model_is_described_searched_and_compiled(stores):
               if m["kind"] == "field"]
     assert {"column": "crm.customers.region", "datatype": "String"}.items() <= fields[0].items()
     assert tools.describe(OWNER, stores, name="crm.customers.customer_id")["column"] == "customer_id"
-    compiled = tools.compile_query(OWNER, stores, metrics=["customer_count"], dimensions=["crm.customers.region"])
+    compiled = tools.compile_query(OWNER, stores, question="q?", metrics=["customer_count"], dimensions=["crm.customers.region"])
     assert compiled["dataset"] == "crm.customers" and "GROUP BY" in compiled["sql"]
 
 
 # ---------------------------------------------------------------------------- running as the caller
 def test_the_query_runs_as_the_caller_with_the_row_cap(stores, engine):
     stores.data_policy = DataPolicy()                        # the default: the warehouse enforces the caller
-    result = tools.run_query(OWNER, stores, metrics=["Customer count"], limit=5000)
+    result = tools.run_query(OWNER, stores, question="q?", metrics=["Customer count"], limit=5000)
     assert result["rows"] == [[12]]
     [query] = engine.queries
     assert (query["caller"], query["limit"]) == (OWNER, tools.MAX_ROWS)
@@ -127,7 +127,7 @@ def test_the_default_policy_fails_closed_without_the_callers_identity(stores, id
     engine = Recording(identity)
     stores.engines = lambda connection: engine
     stores.data_policy = DataPolicy()
-    result = tools.run_query(caller, stores, metrics=["Customer count"])
+    result = tools.run_query(caller, stores, question="q?", metrics=["Customer count"])
     assert ("rows" in result) is runs
     assert bool(engine.queries) is runs
     if not runs:
@@ -143,7 +143,7 @@ def test_secrets_in_the_environment_stay_out_of_the_diagnostics(stores, monkeypa
             raise RuntimeError(f"connection failed with private-password while running {sql}")
 
     stores.engines = lambda connection: Failing()
-    result = tools.run_query(OWNER, stores, metrics=["Customer count"])
+    result = tools.run_query(OWNER, stores, question="q?", metrics=["Customer count"])
     assert result["error"] == "query_unavailable" and tools.DIAGNOSTICS not in result
     diagnostics = stores.audit.records[-1].details["diagnostics"]
     rendered = json.dumps(diagnostics)
@@ -166,9 +166,9 @@ def test_a_refused_impersonation_is_told_apart_from_refused_service_credentials(
             return True
 
     stores.engines = lambda connection: Delegation(service_works=True)
-    assert tools.run_query(OWNER, stores, metrics=["Customer count"])["error"] == "proxy_delegation_denied"
+    assert tools.run_query(OWNER, stores, question="q?", metrics=["Customer count"])["error"] == "proxy_delegation_denied"
     stores.engines = lambda connection: Delegation(service_works=False)
-    refused = tools.run_query(OWNER, stores, metrics=["Customer count"])
+    refused = tools.run_query(OWNER, stores, question="q?", metrics=["Customer count"])
     assert refused["error"] == "workload_authentication_failed" and not refused["retryable"]
     assert "service" in refused["message"] and "credentials" in refused["message"]
 
@@ -201,7 +201,7 @@ def test_the_repositorys_tpcds_model_compiles(tmp_path):
     stores = Stores(Settings(data_dir=tmp_path / "data"), InMemoryRegistry(), ModelStore(artifacts))
     matches = tools.search_semantics(OWNER, stores, question="store sales revenue", limit=5)["matches"]
     assert any(m["kind"] == "metric" for m in matches)
-    compiled = tools.compile_query(OWNER, stores, metrics=["Store Sales Revenue"], dimensions=["tpcds.date_dim.d_year"],
+    compiled = tools.compile_query(OWNER, stores, question="q?", metrics=["Store Sales Revenue"], dimensions=["tpcds.date_dim.d_year"],
                                    filters=[{"column": "tpcds.date_dim.d_year", "op": "=", "value": 2001}],
                                    limit=20, dialect="hive")
     assert (compiled["dataset"], compiled["joins"]) == ("tpcds.store_sales", ["tpcds.date_dim"])

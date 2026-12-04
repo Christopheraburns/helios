@@ -94,7 +94,7 @@ def warehouse(tmp_path, monkeypatch):
 
 
 def run(stores, caller):
-    return tools.run_query(caller, stores, metrics=["Customer count"], model="customer360")
+    return tools.run_query(caller, stores, question="q?", metrics=["Customer count"], model="customer360")
 
 
 def test_impersonate_mode_runs_the_query_as_the_caller(warehouse):

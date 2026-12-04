@@ -83,10 +83,21 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   `trace_id`. `QuestionRecord.absent()` for a trace no question started; `TraceStep.sql_text`.
   `export = ["otel"]` and stores other than `memory` are refused with the item that brings them.
   Tests: `test_tracing.py` (14).)*
-- [ ] **T.4** Linking (TD.2): `trace_id` returned and accepted; `question` required on the three
+- [x] **T.4** Linking (TD.2): `trace_id` returned and accepted; `question` required on the three
   tools (breaking); `Caller` gains an optional `session_id` for the inferred fallback; a step whose
   question differs from its trace's first question is flagged. — 1d *(Then: Daedalus passes the
   MCP session id.)*
+  *(Done 2026-12-04. Every tool takes an optional `trace_id` and every traced result returns
+  one; `question` is required on `compile_query` and `run_query` (`question_required` when blank)
+  and optional on `query_values` and the facade's `compile`/`query`, which trace a program's call.
+  A passed trace id joins, unless it is malformed or known here to be another caller's (each
+  step records its `owner`, so T.8 can check ids that came from other processes). Without one, a
+  call joins the caller's latest trace in its session (`Caller.session_id`) when recent and
+  asking the same question (half the shorter question's words shared, compared as hashed words),
+  else starts a trace: the question is the trace boundary. `question_drift` flags a different
+  question on a passed trace. Steps are numbered by start microsecond, so replicas interleave in
+  order. Tests: `test_tracing.py` (22), `test_traces.py`, and the helios-mcp, helios-semantic and
+  integration tests updated for the required question.)*
 - [ ] **T.5** Snapshot ids per table read. Spike first: read them from Iceberg's metadata tables
   before the query, or pin the query to them (`FOR VERSION AS OF`), which makes the run
   reproducible by construction. Trino first; an engine without snapshots records none. — 1d

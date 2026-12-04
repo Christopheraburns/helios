@@ -67,6 +67,8 @@ class QueryResult:
         return [dict(zip(self.columns, row)) for row in self.rows]
 
 
+PROGRAM_COMPILE = "compiled by a Python program (helios_semantic.Helios.compile)"
+
 def _list(value: str | Sequence[str] | None) -> list[str] | None:
     if value is None:
         return None
@@ -149,11 +151,13 @@ class Helios:
 
     def compile(self, metrics: str | Sequence[str], dimensions: str | Sequence[str] | None = None,
                 filters: Sequence[dict[str, Any]] | None = None, *, limit: int = 100, dialect: str | None = None,
-                model: str | None = None) -> CompiledQuery:
+                model: str | None = None, question: str | None = None) -> CompiledQuery:
         """The SQL for ``metrics`` by ``dimensions`` (database.table.column), filtered by
         ``filters`` (``{"column", "op", "value"}``), in ``dialect`` (default: the model's
-        own warehouse's)."""
-        compiled = self._call("compile_query", metrics=_list(metrics), dimensions=_list(dimensions),
+        own warehouse's). ``question`` is what it answers, for traces; a program that has
+        none is traced as a program's compile."""
+        compiled = self._call("compile_query", question=question or PROGRAM_COMPILE,
+                              metrics=_list(metrics), dimensions=_list(dimensions),
                               filters=list(filters) if filters is not None else None, limit=limit,
                               dialect=dialect, model=model)
         return CompiledQuery(compiled["sql"], compiled["dialect"], compiled["dataset"], tuple(compiled["joins"]),
@@ -161,11 +165,13 @@ class Helios:
 
     def query(self, metrics: str | Sequence[str], dimensions: str | Sequence[str] | None = None,
               filters: Sequence[dict[str, Any]] | None = None, *, limit: int = 100,
-              model: str | None = None) -> QueryResult:
+              model: str | None = None, question: str | None = None) -> QueryResult:
         """Compile and run on the model's warehouse, as this facade's caller. Values are
-        as the engine returns them (``Decimal``, ``date``, ...)."""
+        as the engine returns them (``Decimal``, ``date``, ...). ``question`` is what it
+        answers, for traces."""
         result = self._call("query_values", metrics=_list(metrics), dimensions=_list(dimensions),
-                            filters=list(filters) if filters is not None else None, limit=limit, model=model)
+                            filters=list(filters) if filters is not None else None, limit=limit, model=model,
+                            question=question)
         return QueryResult(result["sql"], tuple(result["columns"]), tuple(tuple(r) for r in result["rows"]),
                            result["dataset"], tuple(result["joins"]))
 

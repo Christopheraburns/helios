@@ -82,12 +82,19 @@ Dimensions = Annotated[list[str] | None, "database.table.column identifiers to g
                                          "describe; never invented or shortened."]
 Filters = Annotated[list[QueryFilter] | None, "Conditions on database.table.column identifiers."]
 RowLimit = Annotated[int, f"At most this many rows (1 to {MAX_ROWS})."]
+Question = Annotated[str, "The question this call helps answer, in the user's words."]
+TraceId = Annotated[str | None, "The trace_id an earlier call for the same question returned; pass it on "
+                                "every call that helps answer that question."]
 
 QUERY_GUIDANCE = (
     "Call search_semantics first and copy metric names exactly from its results. Dimensions and filter columns "
     "must be exact database.table.column identifiers returned by search_semantics or describe; never invent or "
     "shorten them. Keep each field's datatype in filter values: unquoted JSON numbers for numeric fields, "
-    "booleans for Boolean fields, ISO strings for dates and timestamps.")
+    "booleans for Boolean fields, ISO strings for dates and timestamps. State the user's question, and pass "
+    "the trace_id from search_semantics, so the call is traced with the question it answers.")
+
+
+QUESTION_REQUIRED = "state the question this call helps answer, in the user's words"
 
 
 # ---------------------------------------------------------------------------- errors
@@ -159,7 +166,7 @@ def audited(name: str):
             base: dict[str, Any] = {"action": name, "model": arguments.get("model"), "caller": _username(caller)}
             token = start_observing()
             try:
-                result = function(caller, stores, **arguments)
+                result = function(caller, stores, **{k: v for k, v in arguments.items() if k != "trace_id"})
             except Exception as exc:
                 LOGGER.exception("tool %s failed: %s", name, type(exc).__name__)
                 elapsed = (time.perf_counter() - started) * 1000
@@ -174,9 +181,11 @@ def audited(name: str):
             observed = stop_observing(token)
             diagnostics = result.pop(DIAGNOSTICS, None) if isinstance(result, dict) else None
             if stores.traces is not None and started_at is not None:
-                stores.traces.record(tool=name, caller=caller, arguments=arguments, result=result,
-                                     observed=observed, started_at=started_at,
-                                     duration_ms=(time.perf_counter() - started) * 1000)
+                trace_id = stores.traces.record(tool=name, caller=caller, arguments=arguments, result=result,
+                                                observed=observed, started_at=started_at,
+                                                duration_ms=(time.perf_counter() - started) * 1000)
+                if trace_id is not None and isinstance(result, dict):
+                    result["trace_id"] = trace_id
             if stores.audit is not None:
                 code = result.get("error") if isinstance(result, dict) else None
                 rows = result.get("rows") if isinstance(result, dict) else None
@@ -292,7 +301,7 @@ def _json(value: Any) -> Any:
 # ---------------------------------------------------------------------------- the tools
 @tool(effect=Effect.READ, description="List the semantic models this server can answer from.")
 @audited("list_models")
-def list_models(caller: Caller | None, stores: Stores) -> dict[str, Any]:
+def list_models(caller: Caller | None, stores: Stores, *, trace_id: TraceId = None) -> dict[str, Any]:
     """The published models the caller may see: ``{"models": [{"name", "status"}]}``."""
     return {"models": [{"name": s["name"], "status": s["status"]} for s in stores.models.sources()
                        if stores.visibility.can_see(_hooks_caller(caller), s["name"])]}
@@ -301,7 +310,8 @@ def list_models(caller: Caller | None, stores: Stores) -> dict[str, Any]:
 @tool(effect=Effect.READ,
       description="Datasets, fields, metrics and relationships of a model. Omit model to use the default.")
 @audited("describe_model")
-def describe_model(caller: Caller | None, stores: Stores, *, model: ModelName = None) -> dict[str, Any]:
+def describe_model(caller: Caller | None, stores: Stores, *, model: ModelName = None,
+                   trace_id: TraceId = None) -> dict[str, Any]:
     """Datasets, fields, metrics and relationships of a model (the first one when None)."""
     resolved = _resolve(caller, stores, model)
     if isinstance(resolved, dict):
@@ -317,12 +327,14 @@ def describe_model(caller: Caller | None, stores: Stores, *, model: ModelName = 
 
 
 @tool(effect=Effect.READ,
-      description="Resolve a natural-language question to the datasets, fields and metrics it involves, best first.")
+      description="Resolve a natural-language question to the datasets, fields and metrics it involves, best first. "
+                  "When calls are traced it returns a trace_id: pass it back, with the question, on the calls "
+                  "that answer the same question.")
 @audited("search_semantics")
 def search_semantics(caller: Caller | None, stores: Stores, *,
                      question: Annotated[str, "The question, in the user's words."],
                      limit: Annotated[int, "At most this many matches (1 to 100)."] = 10,
-                     model: ModelName = None) -> dict[str, Any]:
+                     model: ModelName = None, trace_id: TraceId = None) -> dict[str, Any]:
     """The datasets, fields and metrics a natural-language question involves."""
     resolved = _resolve(caller, stores, model)
     if isinstance(resolved, dict):
@@ -337,7 +349,7 @@ def search_semantics(caller: Caller | None, stores: Stores, *,
 @audited("describe")
 def describe(caller: Caller | None, stores: Stores, *,
              name: Annotated[str, "A dataset name or table, a database.table.column, or a metric name."],
-             model: ModelName = None) -> dict[str, Any]:
+             model: ModelName = None, trace_id: TraceId = None) -> dict[str, Any]:
     """Definition and context for one dataset, column (database.table.column) or metric."""
     resolved = _resolve(caller, stores, model)
     if isinstance(resolved, dict):
@@ -380,13 +392,17 @@ def _model_dialect(stores: Stores, model_id: str) -> SqlDialect | None:
 @tool(effect=Effect.READ,
       description="Compile a semantic request into SQL without running it. " + QUERY_GUIDANCE)
 @audited("compile_query")
-def compile_query(caller: Caller | None, stores: Stores, *, metrics: Metrics, dimensions: Dimensions = None,
+def compile_query(caller: Caller | None, stores: Stores, *, question: Question, metrics: Metrics,
+                  dimensions: Dimensions = None,
                   filters: Filters = None, limit: RowLimit = 100,
                   dialect: Annotated[str | None, "The SQL dialect (duckdb, postgres, trino, impala, ...); omit it "
                                                  "for the dialect of the model's own warehouse."] = None,
-                  model: ModelName = None) -> dict[str, Any]:
+                  model: ModelName = None, trace_id: TraceId = None) -> dict[str, Any]:
     """Compile a semantic request into SQL, in ``dialect`` (a SQLGlot dialect or an engine
-    plugin's name) or, by default, the dialect of the model's own connection."""
+    plugin's name) or, by default, the dialect of the model's own connection. ``question``
+    is what it helps answer, for the trace."""
+    if not question.strip():
+        return error("question_required", QUESTION_REQUIRED)
     resolved = _resolve(caller, stores, model)
     if isinstance(resolved, dict):
         return resolved
@@ -411,13 +427,17 @@ def compile_query(caller: Caller | None, stores: Stores, *, metrics: Metrics, di
       description="Compile a semantic request and run it on the warehouse as the caller; returns the SQL, columns "
                   "and rows. The request is validated before the warehouse sees it. " + QUERY_GUIDANCE)
 @audited("run_query")
-def run_query(caller: Caller | None, stores: Stores, *, metrics: Metrics, dimensions: Dimensions = None,
-              filters: Filters = None, limit: RowLimit = 100, model: ModelName = None) -> dict[str, Any]:
+def run_query(caller: Caller | None, stores: Stores, *, question: Question, metrics: Metrics,
+              dimensions: Dimensions = None, filters: Filters = None, limit: RowLimit = 100,
+              model: ModelName = None, trace_id: TraceId = None) -> dict[str, Any]:
     """Compile a semantic request and run it on the model's connection as ``caller``:
     columns and rows, each value JSON-ready (numbers, strings, booleans and None; other
     values, such as decimals and dates, as strings). Data authorization
     (``stores.data_policy``) is checked for every table first; a refused credential or
-    impersonation is diagnosed, not just reported."""
+    impersonation is diagnosed, not just reported. ``question`` is what it helps answer,
+    for the trace."""
+    if not question.strip():
+        return error("question_required", QUESTION_REQUIRED)
     result = _run_query(caller, stores, metrics=metrics, dimensions=dimensions, filters=filters, limit=limit,
                         model=model)
     if "rows" in result:
@@ -427,10 +447,12 @@ def run_query(caller: Caller | None, stores: Stores, *, metrics: Metrics, dimens
 
 @audited("run_query")
 def query_values(caller: Caller | None, stores: Stores, *, metrics: list[str], dimensions: list[str] | None = None,
-                 filters: list[dict] | None = None, limit: int = 100, model: str | None = None) -> dict[str, Any]:
+                 filters: list[dict] | None = None, limit: int = 100, model: str | None = None,
+                 question: str | None = None, trace_id: str | None = None) -> dict[str, Any]:
     """``run_query`` for a Python program: the same checks, errors and audit record (as
     ``run_query``), with each value as the engine returned it (``Decimal``, ``date``, ...).
-    Not a registered tool: an agent gets ``run_query``'s JSON."""
+    Not a registered tool: an agent gets ``run_query``'s JSON. ``question`` is optional here
+    (a program may have none); when given it is traced like an agent's."""
     return _run_query(caller, stores, metrics=metrics, dimensions=dimensions, filters=filters, limit=limit,
                       model=model)
 
@@ -526,7 +548,7 @@ def _authentication_diagnosis(engine, exc: BaseException) -> dict[str, Any]:
 def explain_lineage(caller: Caller | None, stores: Stores, *,
                     column: Annotated[str, "database.table.column"],
                     depth: Annotated[int, "How many hops to follow each way."] = 3,
-                    model: ModelName = None) -> dict[str, Any]:
+                    model: ModelName = None, trace_id: TraceId = None) -> dict[str, Any]:
     """A column's (database.table.column) lineage, upstream and downstream, from the
     configured catalog, when it has lineage. ``model`` is checked against the host's
     visibility; the model need not be published, since lineage is the catalog's."""

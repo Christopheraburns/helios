@@ -4,9 +4,15 @@
 TraceStep and gives it to the TraceWriter, so recording never slows or fails a tool. The
 tracer decides which trace a call belongs to:
 
-* a call that states a question (``search_semantics``) starts a trace;
-* a call that doesn't joins the caller's latest trace from the last ten minutes, marked
-  ``inferred``; with none, it starts a trace with no question.
+* a call that passes back a ``trace_id`` joins that trace (explicit), unless the trace is
+  known here to be another caller's; a question it states that differs from the trace's
+  first one is flagged (``question_drift``);
+* otherwise it joins the caller's latest trace in the same session (``Caller.session_id``)
+  from the last ten minutes, if it states no different question (inferred);
+* otherwise it starts a trace. Every tool result carries the ``trace_id`` to pass back.
+
+Steps are numbered by the microsecond they started, so steps of one trace written by
+different processes still sort in order.
 
 What a step keeps follows ``[trace] question_storage`` (TD.3). With ``text`` it keeps the
 question, the filters' values and the SQL as they were. With ``hmac`` or ``none`` the
@@ -20,7 +26,9 @@ the identity a query ran as) with ``observe(...)``; ``@audited`` collects it.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
@@ -45,6 +53,7 @@ from helios_cortex.traces import (
     TraceStore,
     canonical_result,
     identity_class,
+    is_trace_id,
     new_trace_id,
 )
 
@@ -101,8 +110,27 @@ def _redact_filters(filters: Any) -> Any:
 @dataclass
 class _Open:
     trace_id: str
+    owner: str | None
     last_seen: datetime
-    next_seq: int
+    last_seq: int
+    question: frozenset[str] | None     # the first question's words, hashed; None when unknown
+
+
+@dataclass(frozen=True)
+class _Placed:
+    trace_id: str
+    seq: int
+    new: bool
+    explicit: bool
+    drift: bool
+
+
+def _same_question(a: frozenset[str] | None, b: frozenset[str] | None) -> bool:
+    """Whether two questions read as the same one: half the shorter one's words are in the
+    other. Unknown (no words to compare) counts as the same."""
+    if not a or not b:
+        return True
+    return len(a & b) / min(len(a), len(b)) >= 0.5
 
 
 @dataclass
@@ -121,7 +149,8 @@ class Tracer:
         if self.question_storage is QuestionStorage.HMAC and self.keys is None:
             raise ValueError("question_storage 'hmac' needs trace keys")
         self._lock = threading.Lock()
-        self._open: OrderedDict[tuple[str | None, str | None], _Open] = OrderedDict()
+        self._traces: OrderedDict[str, _Open] = OrderedDict()             # by trace id
+        self._latest: dict[tuple[str | None, str | None], str] = {}       # (owner, session) -> trace id
 
     @property
     def keeps_text(self) -> bool:
@@ -134,25 +163,57 @@ class Tracer:
         return self.clock()
 
     # -- linking
-    def _place(self, owner: str | None, session_id: str | None, starts: bool,
-               at: datetime) -> tuple[str, int, bool]:
-        """(trace id, seq, new trace?) for a call by ``owner`` at ``at``."""
-        key = (owner, session_id)
+    def _words(self, question: str | None) -> frozenset[str] | None:
+        """The question's words, each hashed (keyed when there are keys), to compare questions
+        in memory without keeping their text."""
+        if not question:
+            return None
+        words = {w for w in re.findall(r"\w+", question.casefold()) if len(w) > 2 or not w.isascii()}
+        if self.keys is not None:
+            return frozenset(self.keys.digest("question", "word:" + w).value[:16] for w in words)
+        return frozenset(hashlib.sha256(w.encode()).hexdigest()[:16] for w in words)
+
+    def _place(self, owner: str | None, session_id: str | None, trace_id: str | None,
+               question: str | None, at: datetime) -> _Placed:
+        """Which trace a call joins. A trace id the caller passed back wins, unless the trace
+        is known here to be someone else's. Otherwise the caller's latest trace in this
+        session, if it is recent and the call states no different question (inferred).
+        Otherwise a new trace."""
+        words = self._words(question)
+        seq_floor = int(at.timestamp() * 1_000_000)     # microseconds: in order across processes
         with self._lock:
-            current = self._open.get(key)
-            if starts or current is None or at - current.last_seen > self.window:
-                current = _Open(new_trace_id(), at, 0)
-                new = True
-            else:
-                new = False
-            seq = current.next_seq
-            current.next_seq += 1
+            current: _Open | None = None
+            explicit = False
+            drift = False
+            if is_trace_id(trace_id):
+                assert trace_id is not None
+                known = self._traces.get(trace_id)
+                if known is not None and known.owner != owner:
+                    LOGGER.warning("a caller passed back another caller's trace id; starting a new trace")
+                else:
+                    current = known or _Open(trace_id, owner, at, seq_floor - 1, None)
+                    explicit = True
+                    drift = words is not None and not _same_question(words, current.question)
+            if current is None:
+                latest = self._traces.get(self._latest.get((owner, session_id), ""))
+                if (latest is not None and at - latest.last_seen <= self.window
+                        and _same_question(words, latest.question)):
+                    current = latest
+            new = current is None
+            if current is None:
+                current = _Open(new_trace_id(), owner, at, seq_floor - 1, words)
+            if current.question is None and words is not None and not drift:
+                current.question = words
+            seq = max(seq_floor, current.last_seq + 1)
+            current.last_seq = seq
             current.last_seen = at
-            self._open[key] = current
-            self._open.move_to_end(key)
-            while len(self._open) > RECENT_TRACES:
-                self._open.popitem(last=False)
-        return current.trace_id, seq, new
+            self._traces[current.trace_id] = current
+            self._traces.move_to_end(current.trace_id)
+            self._latest[(owner, session_id)] = current.trace_id
+            while len(self._traces) > RECENT_TRACES:
+                gone, _ = self._traces.popitem(last=False)
+                self._latest = {k: v for k, v in self._latest.items() if v != gone}
+        return _Placed(current.trace_id, seq, new, explicit or new, drift)
 
     # -- recording
     def record(self, *, tool: str, caller: Caller | None, arguments: Mapping[str, Any], result: Any,
@@ -171,16 +232,16 @@ class Tracer:
         if self.writer is None:
             return None
         owner = caller.username if caller is not None else None
-        session_id = observed.get("session_id")
+        session_id = caller.session_id if caller is not None else None
         question = arguments.get("question")
         record = (QuestionRecord.of(question, self.question_storage, self.keys)
                   if isinstance(question, str) and question.strip() else None)
         stated = record is not None
-        trace_id, seq, new = self._place(owner, session_id, stated, started_at)
+        placed = self._place(owner, session_id, arguments.get("trace_id"), question if stated else None, started_at)
         model = observed.get("model") or arguments.get("model")
-        if new:
+        if placed.new:
             self.writer.submit_header(TraceHeader(
-                trace_id=trace_id, owner=owner, started_at=started_at,
+                trace_id=placed.trace_id, owner=owner, started_at=started_at,
                 question=record or QuestionRecord.absent(), model=model,
                 revision_id=observed.get("revision_id"), session_id=session_id))
         payload = result if isinstance(result, dict) else {}
@@ -191,18 +252,18 @@ class Tracer:
         dialect = observed.get("dialect") or payload.get("dialect")
         fingerprint, text = self._sql(sql, dialect)
         self.writer.submit_step(TraceStep(
-            trace_id=trace_id, seq=seq, tool=tool, started_at=started_at, outcome=outcome,
-            linkage="explicit" if new or stated else "inferred", duration_ms=duration_ms,
-            question=record if not new else None,
+            trace_id=placed.trace_id, seq=placed.seq, tool=tool, started_at=started_at, outcome=outcome,
+            linkage="explicit" if placed.explicit else "inferred", duration_ms=duration_ms, owner=owner,
+            question=record if not placed.new else None, question_drift=placed.drift,
             request=self._request(arguments), observed=self._observed(tool, payload, observed),
             sql_fingerprint=fingerprint, sql_text=text, dialect=dialect,
             execution=self._execution(fingerprint, observed, caller) if "rows" in payload else None,
             result=self._result(payload, arguments) if "rows" in payload else None,
             error_code=code if isinstance(code, str) else type(raised).__name__ if raised else None))
-        return trace_id
+        return placed.trace_id
 
     def _request(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
-        request = {k: v for k, v in arguments.items() if k != "question" and v is not None}
+        request = {k: v for k, v in arguments.items() if k not in ("question", "trace_id") and v is not None}
         if not self.keeps_text and "filters" in request:
             request["filters"] = _redact_filters(request["filters"])
         return request

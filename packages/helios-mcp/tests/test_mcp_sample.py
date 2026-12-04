@@ -17,7 +17,7 @@ from helios_serve import Stores, load_registry, single_user_policy
 from helios_mcp import build_server
 from helios_mcp.agents import AGENTS, server_entry
 
-BY_YEAR = {"metrics": ["Store Sales Revenue", "Store Sales Quantity"], "dimensions": ["tpcds.date_dim.d_year"]}
+BY_YEAR = {"question": "store sales by year", "metrics": ["Store Sales Revenue", "Store Sales Quantity"], "dimensions": ["tpcds.date_dim.d_year"]}
 HAND = ("SELECT d.d_year, SUM(s.ss_net_paid), SUM(s.ss_quantity) FROM tpcds.store_sales s "
         "JOIN tpcds.date_dim d ON s.ss_sold_date_sk = d.d_date_sk GROUP BY 1")
 

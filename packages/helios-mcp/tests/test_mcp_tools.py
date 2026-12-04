@@ -49,8 +49,8 @@ def test_the_tools_answer_from_the_published_model(stores):
         build_server(stores),
         ("list_models", {}),
         ("search_semantics", {"question": "revenue by region"}),
-        ("compile_query", {"metrics": ["revenue"], "dimensions": ["shop.customers.c_region"]}),
-        ("run_query", {"metrics": ["revenue"], "dimensions": ["shop.customers.c_region"],
+        ("compile_query", {"question": "q?", "metrics": ["revenue"], "dimensions": ["shop.customers.c_region"]}),
+        ("run_query", {"question": "q?", "metrics": ["revenue"], "dimensions": ["shop.customers.c_region"],
                        "filters": [{"column": "shop.customers.c_region", "op": "=", "value": "east"}]}))
     assert not any(r.is_error for r in (models, search, compiled, ran))
     assert models.structured_content == {"models": [{"name": "shop", "status": "published"}]}
@@ -62,18 +62,18 @@ def test_the_tools_answer_from_the_published_model(stores):
 
 def test_a_tool_error_is_an_error_result_the_agent_can_read(stores):
     _, (unknown_metric, unknown_model) = session(
-        build_server(stores), ("run_query", {"metrics": ["profit"]}), ("describe_model", {"model": "nowhere"}))
+        build_server(stores), ("run_query", {"question": "q?", "metrics": ["profit"]}), ("describe_model", {"model": "nowhere"}))
     assert unknown_metric.is_error and unknown_metric.structured_content["error"] == "invalid_semantic_query"
     assert "search_semantics" in unknown_metric.structured_content["message"]
     assert unknown_model.is_error and unknown_model.structured_content["error"] == "model_not_found"
 
 
 @pytest.mark.parametrize(("name", "arguments", "code", "says"), [
-    ("run_query", {"metrics": "revenue"}, "invalid_tool_arguments", "metrics"),        # a string, not a list
-    ("run_query", {}, "invalid_tool_arguments", "'metrics' is a required property"),
-    ("run_query", {"metrics": ["revenue"], "sql": "DROP TABLE x"}, "invalid_tool_arguments", "sql"),
-    ("run_query", {"metrics": ["revenue"], "filters": [{"column": "x"}]}, "invalid_tool_arguments", "op"),
-    ("run_query", {"metrics": ["revenue"], "limit": "ten"}, "invalid_tool_arguments", "limit"),
+    ("run_query", {"question": "q?", "metrics": "revenue"}, "invalid_tool_arguments", "metrics"),        # a string, not a list
+    ("run_query", {"question": "q?"}, "invalid_tool_arguments", "'metrics' is a required property"),
+    ("run_query", {"question": "q?", "metrics": ["revenue"], "sql": "DROP TABLE x"}, "invalid_tool_arguments", "sql"),
+    ("run_query", {"question": "q?", "metrics": ["revenue"], "filters": [{"column": "x"}]}, "invalid_tool_arguments", "op"),
+    ("run_query", {"question": "q?", "metrics": ["revenue"], "limit": "ten"}, "invalid_tool_arguments", "limit"),
     ("drop_table", {}, "unknown_tool", "drop_table"),
 ])
 def test_arguments_are_checked_against_the_schema_before_the_tool_runs(stores, name, arguments, code, says):
@@ -98,7 +98,7 @@ def test_a_caller_is_left_to_the_warehouse(stores):
     from helios_cortex.data_authorization import DataPolicy
 
     stores.data_policy = DataPolicy()
-    _, (as_alice,) = session(build_server(stores, caller=Caller("alice")), ("run_query", {"metrics": ["revenue"]}))
+    _, (as_alice,) = session(build_server(stores, caller=Caller("alice")), ("run_query", {"question": "q?", "metrics": ["revenue"]}))
     assert as_alice.is_error and as_alice.structured_content["error"] == "data_authorization_denied"
 
 
@@ -109,14 +109,14 @@ def stdio(config, *args, env=None):
 
 
 def test_helios_mcp_serves_the_tools_over_stdio(config):
-    tools, (ran,) = session(stdio(config), ("run_query", {"metrics": ["revenue", "order_count"]}))
+    tools, (ran,) = session(stdio(config), ("run_query", {"question": "q?", "metrics": ["revenue", "order_count"]}))
     assert {t.name for t in tools} == set(load_registry())
     assert not ran.is_error and ran.structured_content["rows"] == [["7575.0", 100]]
 
 
 def test_helios_mcp_as_a_caller_lets_the_warehouse_decide(config):
-    _, (as_alice,) = session(stdio(config, "--as", "alice"), ("run_query", {"metrics": ["revenue"]}))
+    _, (as_alice,) = session(stdio(config, "--as", "alice"), ("run_query", {"question": "q?", "metrics": ["revenue"]}))
     assert as_alice.structured_content["error"] == "data_authorization_denied"
     _, (with_token,) = session(stdio(config, env={"HELIOS_CALLER_TOKEN": "a-jwt"}),
-                               ("run_query", {"metrics": ["revenue"]}))
+                               ("run_query", {"question": "q?", "metrics": ["revenue"]}))
     assert with_token.structured_content["error"] == "data_authorization_denied"   # a service connection

@@ -26,7 +26,7 @@ from helios_semantic import Helios
 REPO = Path(__file__).resolve().parents[2]
 SHOP = json.loads((REPO / "packages/helios-serve/tests/fixtures/shop.ossie.json").read_text())
 HELIOS = [sys.executable, "-m", "helios_cortex.cli"]
-REVENUE_BY_REGION = {"metrics": ["revenue"], "dimensions": ["shop.customers.c_region"]}
+REVENUE_BY_REGION = {"question": "revenue by region", "metrics": ["revenue"], "dimensions": ["shop.customers.c_region"]}
 
 
 @pytest.fixture

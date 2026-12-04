@@ -18,7 +18,7 @@ def test_every_reference_answer_is_what_its_grounding_answers(sample, settings):
     for question in suite["questions"]:
         metrics = [name for name in question["grounding"] if name in model.metrics]
         dimensions = [name for name in question["grounding"] if name not in model.metrics]
-        answered = tools.run_query(None, stores, metrics=metrics, dimensions=dimensions, limit=1000)
+        answered = tools.run_query(None, stores, question="q?", metrics=metrics, dimensions=dimensions, limit=1000)
         assert "rows" in answered, (question["id"], answered)
         reference = evaluation.reference_result(question["reference_sql"], stores=stores, model=suite["model_id"])
         assert evaluation.normalized_query_result(answered) == reference, question["id"]

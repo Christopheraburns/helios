@@ -234,3 +234,18 @@ def test_a_question_that_was_never_stated_is_not_a_withheld_one():
     assert QuestionRecord.of("q?", "none", None).withheld
     with pytest.raises(ValueError, match="not stated"):
         QuestionRecord(text="q?", stated=False)
+
+
+def test_a_trace_id_must_have_the_right_shape():
+    from helios_cortex.traces import is_trace_id
+
+    assert is_trace_id(new_trace_id())
+    for wrong in (None, 42, "t-123", "T-" + "0" * 32, "t-" + "0" * 32 + "\n", "'; DROP TABLE traces --"):
+        assert not is_trace_id(wrong)
+
+
+def test_a_caller_may_carry_its_session():
+    assert Caller("alice", session_id="mcp-7").session_id == "mcp-7"
+    assert Caller("alice", session_id="a") == Caller("alice", session_id="b")    # the same person
+    with pytest.raises(ValueError, match="session_id"):
+        Caller("alice", session_id=" ")

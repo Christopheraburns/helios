@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -47,9 +48,17 @@ MIN_KEY_BYTES = 32
 FORBIDDEN_KEYS = frozenset({"rows", "sample_rows"})
 
 
+TRACE_ID = re.compile(r"t-[0-9a-f]{32}")
+
+
 def new_trace_id() -> str:
     """A fresh trace id: ``t-`` and 32 hex digits."""
     return f"t-{uuid.uuid4().hex}"
+
+
+def is_trace_id(value: object) -> bool:
+    """Whether ``value`` has the shape of a trace id (a caller may pass anything back)."""
+    return isinstance(value, str) and TRACE_ID.fullmatch(value) is not None
 
 
 def _utc(moment: datetime, name: str) -> datetime:
@@ -297,8 +306,10 @@ class TraceStep:
     row values. ``sql_text`` is the SQL as the question storage allows (with placeholders
     for its literals unless questions are kept as text); stores keep each text once, by
     ``sql_fingerprint``. ``linkage`` says whether the caller passed the trace id (explicit) or the
-    step was attached to the caller's latest trace (inferred). ``question`` is set when
-    this call stated a question of its own."""
+    step was attached to the caller's latest trace (inferred). ``owner`` is who made the
+    call: a trace id can be passed by anyone, so a viewer checks it against the trace's
+    owner. ``question`` is set when this call stated a question on a trace it joined, and
+    ``question_drift`` when that question differs from the one the trace started with."""
 
     trace_id: str
     seq: int
@@ -307,7 +318,9 @@ class TraceStep:
     outcome: StepOutcome
     linkage: Linkage = "explicit"
     duration_ms: float | None = None
+    owner: str | None = None
     question: QuestionRecord | None = None
+    question_drift: bool = False
     request: Mapping[str, Any] = field(default_factory=dict, compare=False, hash=False)
     observed: Mapping[str, Any] = field(default_factory=dict, compare=False, hash=False)
     sql_fingerprint: str | None = None

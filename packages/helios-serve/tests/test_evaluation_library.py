@@ -50,7 +50,7 @@ class Scripted:
 
 
 SEARCH = ("search_semantics", {"question": "revenue by region"})
-RUN = ("run_query", {"metrics": ["revenue"], "dimensions": ["shop.customers.c_region"]})
+RUN = ("run_query", {"question": "q?", "metrics": ["revenue"], "dimensions": ["shop.customers.c_region"]})
 
 
 def good():
@@ -58,7 +58,7 @@ def good():
 
 
 def wrong():
-    return Scripted([SEARCH], [("run_query", {"metrics": ["revenue"]})])     # no regions: the wrong answer
+    return Scripted([SEARCH], [("run_query", {"question": "q?", "metrics": ["revenue"]})])     # no regions: the wrong answer
 
 
 # ---------------------------------------------------------------------------- suites
@@ -161,9 +161,9 @@ def test_the_loop_stops_at_its_round_limit_and_on_an_llm_error(stores):
 
 def test_path_metrics():
     calls = [ToolCallRecord("search_semantics", {"question": "revenue"}, {"matches": []}),
-             ToolCallRecord("run_query", {"metrics": ["profit"]}, {"error": "invalid_semantic_query"}),
-             ToolCallRecord("run_query", {"metrics": ["revenue"]}, {"rows": []}),
-             ToolCallRecord("run_query", {"metrics": ["revenue"]}, {"rows": []})]
+             ToolCallRecord("run_query", {"question": "q?", "metrics": ["profit"]}, {"error": "invalid_semantic_query"}),
+             ToolCallRecord("run_query", {"question": "q?", "metrics": ["revenue"]}, {"rows": []}),
+             ToolCallRecord("run_query", {"question": "q?", "metrics": ["revenue"]}, {"rows": []})]
     metrics = path_metrics(Answer("x", "final_answer", calls, 7, 3, 12.0), QUESTION)
     assert metrics == {"tool_calls": 4, "excess_tool_calls": 2, "invalid_calls": 0, "redundant_calls": 1,
                        "recovery_attempts": 1, "recovered": 1, "grounded_calls": 3, "tokens_in": 7,

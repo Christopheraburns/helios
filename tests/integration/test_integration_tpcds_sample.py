@@ -55,7 +55,7 @@ def test_the_sample_suite_scores_an_answer_from_the_sample(sample, settings):
 
         def __init__(self, metric):
             self.rounds = [[("search_semantics", {"question": "store sales revenue"})],
-                           [("run_query", {"metrics": [metric]})]]
+                           [("run_query", {"question": "q?", "metrics": [metric]})]]
 
         def tool_turn(self, system, messages, tools):
             if not self.rounds:

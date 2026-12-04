@@ -44,8 +44,12 @@ class Caller:
     username: str | None = None
     token: str | None = field(default=None, repr=False)
     attributes: Mapping[str, object] = field(default_factory=dict, compare=False, hash=False)
+    # The host's session (an MCP session, a chat window): groups a caller's calls into traces.
+    session_id: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
+        if self.session_id is not None and not self.session_id.strip():
+            raise ValueError("caller session_id must not be blank; use None for no session")
         if self.username is not None and not self.username.strip():
             raise ValueError("caller username must not be blank; use None for no username")
         if self.token is not None and not self.token:

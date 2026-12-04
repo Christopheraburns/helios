@@ -93,21 +93,21 @@ def test_the_model_is_listed_described_and_searched(stores):
 
 
 def test_compile_uses_the_models_own_dialect_or_the_one_named(stores):
-    compiled = tools.compile_query(ALICE, stores, metrics=["revenue"], dimensions=["shop.customers.c_region"])
+    compiled = tools.compile_query(ALICE, stores, question="q?", metrics=["revenue"], dimensions=["shop.customers.c_region"])
     assert (compiled["dialect"], compiled["dataset"], compiled["joins"]) == ("duckdb", "shop.orders", ["shop.customers"])
-    assert tools.compile_query(ALICE, stores, metrics=["revenue"], dialect="trino")["dialect"] == "trino"
-    assert tools.compile_query(ALICE, stores, metrics=["revenue"], dialect="cobol")["error"] == "invalid_semantic_query"
-    wrong = tools.compile_query(ALICE, stores, metrics=["profit"])
+    assert tools.compile_query(ALICE, stores, question="q?", metrics=["revenue"], dialect="trino")["dialect"] == "trino"
+    assert tools.compile_query(ALICE, stores, question="q?", metrics=["revenue"], dialect="cobol")["error"] == "invalid_semantic_query"
+    wrong = tools.compile_query(ALICE, stores, question="q?", metrics=["profit"])
     assert wrong["error"] == "invalid_semantic_query" and "search_semantics" in wrong["message"]
 
     publish(stores.models.artifacts, "draft")                                 # published, but not registered
-    unregistered = tools.compile_query(ALICE, stores, metrics=["revenue"], model="draft")
+    unregistered = tools.compile_query(ALICE, stores, question="q?", metrics=["revenue"], model="draft")
     assert unregistered["error"] == "dialect_required"
-    assert tools.compile_query(ALICE, stores, metrics=["revenue"], model="draft", dialect="duckdb")["sql"]
+    assert tools.compile_query(ALICE, stores, question="q?", metrics=["revenue"], model="draft", dialect="duckdb")["sql"]
 
 
 def test_run_query_runs_on_the_models_connection(stores):
-    result = tools.run_query(ALICE, stores, metrics=["revenue", "order_count"], dimensions=["shop.customers.c_region"],
+    result = tools.run_query(ALICE, stores, question="q?", metrics=["revenue", "order_count"], dimensions=["shop.customers.c_region"],
                              limit=5000)
     assert result["columns"] == ["c_region", "revenue", "order_count"]
     assert sorted(result["rows"]) == [["east", "3750.0", 50], ["west", "3825.0", 50]]   # decimals as text, as before
@@ -120,7 +120,7 @@ def test_run_query_runs_on_the_models_connection(stores):
 
 def test_the_default_policy_runs_only_queries_the_warehouse_runs_as_the_caller(stores):
     stores.data_policy = DataPolicy()                 # DuckDB has one identity, so the caller is not enforced
-    denied = tools.run_query(ALICE, stores, metrics=["revenue"])
+    denied = tools.run_query(ALICE, stores, question="q?", metrics=["revenue"])
     assert denied["error"] == "data_authorization_denied"
     assert stores.audit.records[-1].outcome == "denied"
 
@@ -132,17 +132,17 @@ def test_hidden_and_missing_models_look_the_same(stores):
     hidden = tools.describe_model(ALICE, stores, model="finance")
     missing = tools.describe_model(ALICE, stores, model="nothing")
     assert hidden["error"] == missing["error"] == "model_not_found"
-    assert tools.run_query(ALICE, stores, metrics=["revenue"], model="finance")["error"] == "model_not_found"
+    assert tools.run_query(ALICE, stores, question="q?", metrics=["revenue"], model="finance")["error"] == "model_not_found"
 
 
 def test_connection_errors(stores):
     stores.engines = lambda connection: None
-    assert tools.run_query(ALICE, stores, metrics=["revenue"])["error"] == "connection_unavailable"
+    assert tools.run_query(ALICE, stores, question="q?", metrics=["revenue"])["error"] == "connection_unavailable"
     stores.registry.save_data_source(DataSource("lake", "Lake", "trino", "lake"))
     stores.settings = Settings(data_dir=stores.settings.data_dir, connections={
         "default": {"engine": "duckdb"}, "lake": {"engine": "duckdb"}})
     stores.registry.save_model(Model("shop", "Shop", (DataSourceReference("warehouse"), DataSourceReference("lake"))))
-    conflict = tools.run_query(ALICE, stores, metrics=["revenue"])
+    conflict = tools.run_query(ALICE, stores, question="q?", metrics=["revenue"])
     assert conflict["error"] == "connection_conflict" and "default, lake" in conflict["message"]
 
 
@@ -180,7 +180,7 @@ class Refusing(DuckDBEngine):
 ])
 def test_a_failed_query_is_diagnosed(stores, engine, code, retryable):
     stores.engines = lambda connection: engine
-    result = tools.run_query(ALICE, stores, metrics=["revenue"])
+    result = tools.run_query(ALICE, stores, question="q?", metrics=["revenue"])
     assert (result["error"], result["retryable"]) == (code, retryable)
     assert tools.DIAGNOSTICS not in result                       # diagnostics go to the audit record only
     record = stores.audit.records[-1]
@@ -190,9 +190,9 @@ def test_a_failed_query_is_diagnosed(stores, engine, code, retryable):
 
 
 def test_the_sql_is_kept_out_of_the_diagnostics(stores):
-    sql = tools.compile_query(ALICE, stores, metrics=["revenue"])["sql"]
+    sql = tools.compile_query(ALICE, stores, question="q?", metrics=["revenue"])["sql"]
     stores.engines = lambda connection: Refusing(RuntimeError(f"failed running: {sql}"))
-    tools.run_query(ALICE, stores, metrics=["revenue"])
+    tools.run_query(ALICE, stores, question="q?", metrics=["revenue"])
     diagnostics = stores.audit.records[-1].details["diagnostics"]
     assert sql not in json.dumps(diagnostics) and "[redacted]" in json.dumps(diagnostics)
 
@@ -253,7 +253,7 @@ def test_query_values_keeps_the_engines_values_and_run_query_makes_them_json(sto
     native = tools.query_values(ALICE, stores, metrics=["revenue"])
     assert isinstance(native["rows"][0][0], Decimal)
     assert stores.audit.records[-1].action == "run_query" and stores.audit.records[-1].row_count == 1
-    as_json = tools.run_query(ALICE, stores, metrics=["revenue"])
+    as_json = tools.run_query(ALICE, stores, question="q?", metrics=["revenue"])
     assert as_json["rows"] == [[str(native["rows"][0][0])]] and as_json["sql"] == native["sql"]
     assert tools.query_values(ALICE, stores, metrics=["profit"])["error"] == "invalid_semantic_query"
     assert "query_values" not in load_registry()

@@ -84,8 +84,8 @@ def _walk(schema):
 def test_input_schemas_come_from_the_type_hints():
     registry = load_registry(catalog_capabilities={"lineage"})
     run = registry["run_query"].input_schema
-    assert run["required"] == ["metrics"] and run["additionalProperties"] is False
-    assert list(run["properties"]) == ["metrics", "dimensions", "filters", "limit", "model"]
+    assert run["required"] == ["question", "metrics"] and run["additionalProperties"] is False
+    assert list(run["properties"]) == ["question", "metrics", "dimensions", "filters", "limit", "model", "trace_id"]
     assert run["properties"]["metrics"]["type"] == "array"
     assert run["properties"]["metrics"]["items"] == {"type": "string"}
     assert run["properties"]["limit"]["default"] == 100
@@ -93,7 +93,9 @@ def test_input_schemas_come_from_the_type_hints():
     assert item["required"] == ["op"] and set(item["properties"]) == {"column", "field", "op", "value"}
     assert item["properties"]["value"].keys() == {"description"}                 # any JSON value
     assert "dialect" in registry["compile_query"].input_schema["properties"]
-    assert registry["list_models"].input_schema["properties"] == {}
+    assert list(registry["list_models"].input_schema["properties"]) == ["trace_id"]
+    assert registry["compile_query"].input_schema["required"] == ["question", "metrics"]
+    assert all("trace_id" in e.input_schema["properties"] for e in registry.values())
     assert registry["search_semantics"].input_schema["required"] == ["question"]
     for entry in registry.values():
         for node in _walk(entry.input_schema):
@@ -106,12 +108,14 @@ def test_input_schemas_come_from_the_type_hints():
 def test_the_schemas_accept_what_the_tools_take_and_refuse_the_rest():
     jsonschema = pytest.importorskip("jsonschema")
     run = load_registry()["run_query"].input_schema
-    jsonschema.validate({"metrics": ["revenue"], "dimensions": ["shop.customers.c_region"],
+    jsonschema.validate({"question": "revenue by region", "trace_id": "t-" + "0" * 32,
+                         "metrics": ["revenue"], "dimensions": ["shop.customers.c_region"],
                          "filters": [{"column": "shop.customers.c_region", "op": "=", "value": "east"},
                                      {"field": "shop.orders.o_amount", "op": "BETWEEN", "value": [1, 5]}],
                          "limit": 5, "model": "shop"}, run)
-    for wrong in ({}, {"metrics": "revenue"}, {"metrics": ["revenue"], "filters": [{"column": "x"}]},
-                  {"metrics": ["revenue"], "sql": "DROP TABLE x"}):
+    for wrong in ({}, {"question": "q?", "metrics": "revenue"}, {"metrics": ["revenue"]},
+                  {"question": "q?", "metrics": ["revenue"], "filters": [{"column": "x"}]},
+                  {"question": "q?", "metrics": ["revenue"], "sql": "DROP TABLE x"}):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate(wrong, run)
 
@@ -119,7 +123,7 @@ def test_the_schemas_accept_what_the_tools_take_and_refuse_the_rest():
 def test_a_registered_tool_runs_as_the_function_does(stores):
     registry = load_registry()
     assert registry.call("list_models", ALICE, stores) == tools.list_models(ALICE, stores)
-    ran = registry["run_query"](ALICE, stores, metrics=["revenue"], dimensions=["shop.customers.c_region"])
+    ran = registry["run_query"](ALICE, stores, question="q?", metrics=["revenue"], dimensions=["shop.customers.c_region"])
     assert ran["columns"] and ran["rows"]
     assert stores.audit.records[-1].action == "run_query"                    # audited, as the function is
     with pytest.raises(KeyError):
