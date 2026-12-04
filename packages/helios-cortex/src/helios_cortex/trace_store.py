@@ -10,7 +10,7 @@ reports them.
 
 ``MemoryTraceStore`` keeps everything in a dict, for tests and a laptop. It is the
 reference the conformance suite (``helios_cortex.conformance.TraceStoreConformance``)
-describes; real deployments use the SQL store (SQLite or PostgreSQL).
+describes; real deployments use the SQL store (``helios_cortex.trace_sql``: SQLite or PostgreSQL).
 """
 from __future__ import annotations
 
@@ -103,12 +103,17 @@ class MemoryTraceStore:
         return Trace(header, tuple(self._steps.get(trace_id, {}).values()), self._pins.get(trace_id))
 
 
-def trace_store_for(location: str) -> TraceStore:
-    """The TraceStore ``[trace] store`` names: ``memory`` for now; ``sqlite`` and SQL URLs come with
-    burndown T.6."""
+def trace_store_for(location: str, *, upgrade: bool | None = None) -> TraceStore:
+    """The TraceStore ``[trace] store`` names: ``memory``, or a SQLAlchemy URL (``sqlite:///...``,
+    ``postgresql+psycopg://...``; Settings turns ``sqlite`` into ``<data_dir>/state/traces.db``).
+    SQLite is upgraded to the current schema here; PostgreSQL only when ``upgrade`` says so."""
     if location == "memory":
         return MemoryTraceStore()
-    raise ValueError(f"unknown trace store {location.split('://', 1)[0]!r}: this Helios knows 'memory'")
+    if "://" in location:
+        from helios_cortex.trace_sql import sql_trace_store
+
+        return sql_trace_store(location, upgrade=upgrade)
+    raise ValueError(f"unknown trace store {location!r}: this Helios knows 'memory', 'sqlite' and SQLAlchemy URLs")
 
 
 # ---------------------------------------------------------------------------- writer

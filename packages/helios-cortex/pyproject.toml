@@ -53,7 +53,7 @@ llm = [
 ontology = [
     "linkml-runtime>=1.8.0",
 ]
-# Postgres for the registry (postgresql+psycopg://...) and the sqlalchemy engine. Other
+# Postgres for the registry and the trace store (postgresql+psycopg://...) and the sqlalchemy engine. Other
 # databases: install their SQLAlchemy driver (snowflake-sqlalchemy, mysqlclient, ...).
 postgres = [
     "psycopg[binary]>=3.2",
@@ -103,6 +103,7 @@ helios = "helios_cortex.cli:main"
 [project.entry-points."helios.commands"]
 init = "helios_cortex.commands:InitCommand"
 registry = "helios_cortex.commands:RegistryCommand"
+traces = "helios_cortex.commands:TracesCommand"
 index = "helios_cortex.commands:IndexCommand"
 source = "helios_cortex.commands:SourceCommand"
 model = "helios_cortex.commands:ModelCommand"

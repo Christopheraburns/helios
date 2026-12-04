@@ -176,8 +176,10 @@ def test_the_tracer_comes_from_the_trace_settings(tmp_path):
     assert tracer.question_storage.value == "hmac"
     with pytest.raises(ValueError, match="T.13"):
         tracer_from_settings(settings(export=["otel"]))
-    with pytest.raises(ValueError, match="unknown trace store 'postgresql'"):
-        tracer_from_settings(settings(store="postgresql://svc:hunter2@db/traces"))
+    with pytest.raises(ValueError, match="unknown trace store 'mongo'"):
+        tracer_from_settings(settings(store="mongo"))
+    sqlite = tracer_from_settings(settings(store="sqlite"))
+    assert type(sqlite.store).__name__ == "SqlTraceStore" and (tmp_path / "state" / "traces.db").exists()
     with pytest.raises(ValueError, match="needs trace keys"):
         settings(store="memory", question_storage="hmac")
 

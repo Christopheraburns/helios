@@ -101,6 +101,29 @@ class RegistryCommand:
         return 0
 
 
+class TracesCommand:
+    help = "the trace store's schema ([trace] store): upgrade it, or show its version"
+
+    def configure(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("action", choices=("upgrade", "current"),
+                            help="upgrade: bring the schema to this helios-cortex's version; current: show it")
+
+    def run(self, args: argparse.Namespace, context: CommandContext) -> int:
+        from helios_cortex.trace_sql import sql_trace_store
+
+        store = context.settings.trace.store
+        location = store.get_secret_value() if store is not None else None
+        if location is None or "://" not in location:
+            raise CommandError(f"[trace] store is {location or 'not set'}: there is no SQL schema to manage")
+        traces = sql_trace_store(location, upgrade=False)
+        if args.action == "upgrade":
+            traces.upgrade()
+        context.echo(f"{traces!r}: schema {traces.current_revision() or 'empty'} "
+                     f"(this helios-cortex: {traces.head_revision()})")
+        traces.close()
+        return 0
+
+
 class IndexCommand:
     help = "helios_index administration: print the Impala DDL"
 

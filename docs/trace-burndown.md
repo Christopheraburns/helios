@@ -116,13 +116,25 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   through, so Horus (views) records. `ExecutionFingerprint.pinned`; `pins_data` only when pinned.
   A failed lookup never fails the query. Tests: `test_trino_engine.py` (stub coordinator),
   `test_tracing.py`. Still to check on a live Trino: `$history`, `FOR VERSION AS OF`, views.)*
-- [ ] **T.6** The SQL store (TD.8), through SQLAlchemy like the registry: `[trace] store =
+- [x] **T.6** The SQL store (TD.8), through SQLAlchemy like the registry: `[trace] store =
   "sqlite"` (the file `<data_dir>/state/traces.db`) or a SQLAlchemy URL (PostgreSQL through the
   `postgres` extra). Tables `traces`, `trace_steps`, `trace_sql` (SQL text once per fingerprint)
   and the pin columns, with a `day` column indexed for retention (PostgreSQL may partition on it);
   migrations as the registry's; the schema documented as a contract a deployer's retention job can
   rely on. Passes `TraceStoreConformance`. Docs: one process per SQLite file (and SQLite on a
   network filesystem only with one writer); PostgreSQL for more. — 2d
+  *(Done 2026-12-04: `helios_cortex.trace_sql.SqlTraceStore` with its own Alembic migrations
+  (`helios_trace_version`). Tables `helios_traces`, `helios_trace_steps` and `helios_trace_sql`,
+  prefixed like the registry's so they can share a database; `day` indexed on traces and steps;
+  `execution_key` indexed for the result cache; no foreign key from steps to traces, since a step
+  may be written first. Writes are insert-if-absent (`ON CONFLICT DO NOTHING`), so retried
+  batches change nothing; `list` computes status and step counts in SQL. `store = "sqlite"`
+  resolves to `<data_dir>/state/traces.db` and is upgraded by itself; PostgreSQL is left to
+  `helios traces upgrade` (new command; `current` shows the version), and until then writes fail
+  as `TraceStoreNotReady`, counted by the writer and shown in `health`. SQLite runs in WAL mode
+  with a busy timeout. The contract and a retention SQL example: [trace-store.md](trace-store.md).
+  Tests: `test_trace_sql.py` (conformance on a SQLite file, in-memory SQLite and PostgreSQL 17,
+  every field round-tripped, retention by day skipping pins), `test_cli.py`, `test_tracing.py`.)*
 - [ ] ~~**T.7** Lakehouse backend in helios-cloudera~~ — **Cut 2026-12-04** (TD.8): it tied
   Helios to one kind of data source, needed Kafka, a Flink job and a read-your-writes buffer for
   its minute of lag, and wrote to a warehouse that may be read-only. Traces reach a lake through

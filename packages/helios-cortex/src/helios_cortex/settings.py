@@ -169,7 +169,8 @@ QuestionStorageName = Literal["text", "hmac", "none"]
 
 class TraceSettings(_Section):
     """Where tool calls are traced (trace burndown T.3). ``store`` keeps traces where
-    ``show_trace`` can read them (``memory``; ``sqlite`` or a SQL URL with T.6), ``export``
+    ``show_trace`` can read them: ``sqlite`` (the file ``<data_dir>/state/traces.db``), a
+    SQLAlchemy URL (``postgresql+psycopg://...`` for several processes), or ``memory``. ``export``
     sends them on (``otel``); either, both or neither. ``keys`` maps a key id to a secret
     of at least 32 bytes (``openssl rand -hex 32``) for the keyed hashes; ``current_key``
     names the one new hashes use (the only key, when there is one)."""
@@ -276,6 +277,9 @@ class Settings(BaseSettings):
         updates: dict[str, Any] = {k: v for k, v in defaults.items() if getattr(self, k) is None}
         if self.registry_url is None:
             updates["registry_url"] = SecretStr(f"sqlite:///{state / 'registry.db'}")
+        if self.trace.store is not None and self.trace.store.get_secret_value() == "sqlite":
+            updates["trace"] = self.trace.model_copy(
+                update={"store": SecretStr(f"sqlite:///{state / 'traces.db'}")})
         if self.evidence.index is None:
             updates["evidence"] = self.evidence.model_copy(update={"index": state / "evidence.lance"})
         for name, value in updates.items():
@@ -360,6 +364,13 @@ def anchored(values: dict[str, Any], base: Path) -> dict[str, Any]:
         database = url[len("sqlite:///"):]
         if database and database != ":memory:":
             values["registry_url"] = "sqlite:///" + file(database)
+    trace = values.get("trace")
+    if isinstance(trace, dict):
+        store = trace.get("store")
+        if isinstance(store, str) and store.startswith("sqlite:///") and not store.startswith("sqlite:////"):
+            database = store[len("sqlite:///"):]
+            if database and database != ":memory:":
+                values["trace"] = {**trace, "store": "sqlite:///" + file(database)}
     storage = values.get("artifact_storage")
     if isinstance(storage, dict) and isinstance(storage.get("location"), str) and "://" not in storage["location"]:
         values["artifact_storage"] = {**storage, "location": file(storage["location"])}

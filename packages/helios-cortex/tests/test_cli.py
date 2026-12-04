@@ -32,9 +32,19 @@ def project(tmp_path, monkeypatch):
 def test_the_command_is_installed_with_cortexs_subcommands():
     [script] = [e for e in entry_points(group="console_scripts") if e.name == "helios"]
     assert script.value == "helios_cortex.cli:main"
-    assert {"init", "registry", "index", "source", "model"} <= set(plugins.names(plugins.COMMANDS))
+    assert {"init", "registry", "traces", "index", "source", "model"} <= set(plugins.names(plugins.COMMANDS))
     status, out, _ = run("--help")
     assert status == 0 and "init" in out and "registry" in out
+
+
+def test_the_trace_stores_schema_is_upgraded_and_shown(project):
+    status, _, err = run("traces", "current")
+    assert status == 1 and "[trace] store is not set" in err
+    config = project / "helios.toml"
+    config.write_text(config.read_text() + '\n[trace]\nstore = "sqlite"\n')
+    assert run("traces", "current")[1].endswith("schema empty (this helios-cortex: 0001_traces)\n")
+    status, out, _ = run("traces", "upgrade")
+    assert status == 0 and "traces.db" in out and out.endswith("schema 0001_traces (this helios-cortex: 0001_traces)\n")
 
 
 def test_usage_errors_and_missing_packages(project):
