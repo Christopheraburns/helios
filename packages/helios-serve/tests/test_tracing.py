@@ -275,3 +275,50 @@ def test_query_tools_need_a_question(stores):
     for run in (tools.compile_query, tools.run_query):
         assert run(ALICE, stores, question="  ", metrics=["revenue"])["error"] == "question_required"
     assert "question" not in tools.query_values(ALICE, stores, metrics=["revenue"])     # optional for programs
+
+
+# ---------------------------------------------------------------------------- snapshots (T.5)
+def snapshotting(stores, mode, *, pinnable=True, fails=False):
+    from helios_cortex.engines import Snapshots
+    from helios_cortex.engines.duckdb_engine import DuckDBEngine
+
+    path = stores.settings.connections["default"].options["path"]
+
+    class Versioned(DuckDBEngine):
+        def snapshots(self, tables, *, caller=None):
+            if fails:
+                raise ConnectionError("metadata unavailable")
+            return Snapshots({t: "4471" for t in tables}, pinnable)
+
+        def pin(self, sql, snapshots):
+            return sql + " /* pinned */"              # DuckDB has no FOR VERSION AS OF; the call is what's checked
+
+    settings = Settings(data_dir=stores.settings.data_dir,
+                        connections={"default": {"engine": "duckdb", "path": path, "snapshots": mode}})
+    return replace(stores, settings=settings, engines=lambda name: Versioned(path))
+
+
+@pytest.mark.parametrize(("mode", "pinnable", "pinned"), [("pin", True, True), ("pin", False, False),
+                                                          ("record", True, False)])
+def test_a_traced_query_records_its_snapshots_and_pins_them_when_it_can(stores, clock, mode, pinnable, pinned):
+    stores, store = traced(snapshotting(stores, mode, pinnable=pinnable), clock)
+    result = tools.run_query(ALICE, stores, question="revenue", metrics=["revenue"])
+    assert result["sql"].endswith("/* pinned */") is pinned
+    [trace] = traces_of(stores, store)
+    execution = trace.steps[0].execution
+    assert dict(execution.snapshots) == {"shop.orders": "4471"} and execution.pins_data is pinned
+    assert trace.steps[0].sql_text == result["sql"]
+
+
+def test_snapshots_off_or_failing_leave_the_query_alone(stores, clock):
+    for mode, fails in (("off", False), ("pin", True)):
+        traced_stores, store = traced(snapshotting(stores, mode, fails=fails), clock)
+        result = tools.run_query(ALICE, traced_stores, question="revenue", metrics=["revenue"])
+        assert result["rows"] and "pinned" not in result["sql"]
+        [trace] = traces_of(traced_stores, store)
+        assert dict(trace.steps[0].execution.snapshots) == {}
+
+
+def test_untraced_queries_read_no_snapshots(stores):
+    untraced = snapshotting(stores, "pin")
+    assert "pinned" not in tools.run_query(ALICE, untraced, question="revenue", metrics=["revenue"])["sql"]

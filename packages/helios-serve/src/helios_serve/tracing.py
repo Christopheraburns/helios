@@ -298,7 +298,8 @@ class Tracer:
         except ValueError:
             return None
         return ExecutionFingerprint(fingerprint, observed.get("revision_id"), identity,
-                                    snapshots=observed.get("snapshots") or {})
+                                    snapshots=observed.get("snapshots") or {},
+                                    pinned=bool(observed.get("snapshots_pinned")))
 
     def _result(self, payload: Mapping[str, Any], arguments: Mapping[str, Any]) -> ResultSummary:
         rows = payload.get("rows") or []

@@ -168,3 +168,45 @@ def test_recent_queries_come_from_the_coordinator(server):
 
 def test_the_engines_query_result_shape(server):
     assert isinstance(engine().query("SELECT 7"), QueryResult)
+
+
+# ---------------------------------------------------------------- snapshots (trace burndown T.5)
+NO_VIEW = ([("view_definition",)], [])
+HISTORY = ([("snapshot_id",)], [(4471,)])
+
+
+def test_a_tables_snapshot_comes_from_its_history_and_the_query_can_be_pinned(server):
+    server["answers"].update({"SELECT view_definition": NO_VIEW, "SELECT snapshot_id": HISTORY})
+    lake = engine()
+    found = lake.snapshots(["horus_dev.events"])
+    assert found.tables == {"horus_dev.events": "4471"} and found.pinnable
+    assert any('"hive"."horus_dev"."events$history"' in sql for sql in server["executed"])
+    pinned = lake.pin("SELECT COUNT(*) FROM horus_dev.events AS e WHERE e.kind = 'ais'", found)
+    assert pinned == "SELECT COUNT(*) FROM horus_dev.events FOR VERSION AS OF 4471 AS e WHERE e.kind = 'ais'"
+
+
+def test_a_view_is_followed_to_its_tables_and_is_not_pinnable(server):
+    definition = ([("view_definition",)], [("SELECT * FROM iceberg.horus_dev.events WHERE asset_type = 'aircraft'",)])
+    answers = iter([definition, NO_VIEW])                 # the view, then its table (not a view)
+
+    class Server(dict):
+        def get(self, key, default=None):
+            return next(answers) if key == "SELECT view_definition" else HISTORY
+
+    server["answers"] = Server()
+    found = engine().snapshots(["horus_dev_views.aircraft_positions"])
+    assert found.tables == {"iceberg.horus_dev.events": "4471"}
+    assert not found.pinnable                             # FOR VERSION AS OF can't reach through a view
+
+
+def test_a_table_without_history_has_no_snapshot(server):
+    server["answers"].update({"SELECT view_definition": NO_VIEW,
+                              "SELECT snapshot_id": RuntimeError("Table 'hive.default.t$history' does not exist")})
+    found = engine().snapshots(["default.t"])
+    assert found.tables == {} and not found.pinnable
+
+
+def test_snapshot_reads_run_as_the_caller(server):
+    server["answers"].update({"SELECT view_definition": NO_VIEW, "SELECT snapshot_id": HISTORY})
+    engine("impersonate").snapshots(["horus_dev.events"], caller=Caller("alice"))
+    assert {c["user"] for c in server["connects"]} == {"alice"}

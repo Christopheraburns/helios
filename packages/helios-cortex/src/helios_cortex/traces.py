@@ -222,12 +222,14 @@ class ExecutionFingerprint:
     """Exactly what ran against exactly which data. Two runs with equal fingerprints
     read the same snapshots with the same SQL as the same identity, so they returned
     the same result. ``snapshots`` maps each table read to its snapshot id; empty when
-    the engine has none, and then the fingerprint does not pin the data."""
+    the engine has none. ``pinned``: the query was fixed to them (``FOR VERSION AS OF``).
+    Both count in ``key()``: a recorded snapshot is evidence, but only a pinned one is exact."""
 
     sql_fingerprint: str
     revision_id: str | None
     identity: str
     snapshots: Mapping[str, str] = field(default_factory=dict)
+    pinned: bool = False
 
     def __post_init__(self) -> None:
         if not self.sql_fingerprint:
@@ -236,12 +238,15 @@ class ExecutionFingerprint:
 
     @property
     def pins_data(self) -> bool:
-        return bool(self.snapshots)
+        """The query was fixed to its snapshots, so it re-runs on exactly the same data.
+        Snapshots that were only recorded (read just before the query, or behind a view)
+        say what the data was, but a commit in between can make them approximate."""
+        return self.pinned and bool(self.snapshots)
 
     def key(self) -> str:
         """One SHA-256 hex of every part, the order of tables not mattering."""
         parts = {"sql": self.sql_fingerprint, "revision": self.revision_id, "identity": self.identity,
-                 "snapshots": dict(sorted(self.snapshots.items()))}
+                 "snapshots": dict(sorted(self.snapshots.items())), "pinned": self.pinned}
         return hashlib.sha256(json.dumps(parts, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
 
     def __eq__(self, other: object) -> bool:

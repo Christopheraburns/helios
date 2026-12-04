@@ -150,7 +150,9 @@ def test_equal_fingerprints_mean_same_sql_revision_identity_and_snapshots():
     one = ExecutionFingerprint(**base, snapshots={"lake.events": 1, "lake.tiles": 2})
     same = ExecutionFingerprint(**base, snapshots={"lake.tiles": "2", "lake.events": "1"})
     assert one == same and one.key() == same.key() and hash(one) == hash(same)
-    assert one.pins_data
+    assert not one.pins_data                                            # recorded, not pinned
+    pinned = ExecutionFingerprint(**base, snapshots=one.snapshots, pinned=True)
+    assert pinned.pins_data and pinned != one
     for change in ({"sql_fingerprint": "abd"}, {"revision_id": "r8"}, {"identity": "user:alice"}):
         assert ExecutionFingerprint(**(base | change), snapshots=one.snapshots) != one
     assert ExecutionFingerprint(**base, snapshots={"lake.events": 3, "lake.tiles": 2}) != one

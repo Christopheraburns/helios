@@ -7,6 +7,7 @@ loads the plugin a connection names and calls it.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
@@ -17,6 +18,22 @@ from .dialect import SqlDialect
 
 if TYPE_CHECKING:
     from ..settings import ConnectionSettings
+
+
+@dataclass(frozen=True)
+class Snapshots:
+    """The data behind a query's tables (trace burndown T.5). ``tables`` maps each table
+    holding the data (a view's own tables, not the view) to its current snapshot id.
+    ``pinnable`` is True when every table the query names has a snapshot of its own (no
+    views, none missing), so ``Engine.pin`` can fix the query to them."""
+
+    tables: Mapping[str, str]
+    pinnable: bool
+
+
+def table_name(table: exp.Table) -> str:
+    """``catalog.db.name`` as far as the reference spells it."""
+    return ".".join(p for p in (table.catalog, table.db, table.name) if p)
 
 
 @dataclass
@@ -110,6 +127,24 @@ class Engine(ABC):
         """Rows in the table. An engine with cheap table statistics overrides this."""
         q = exp.select(exp.Count(this=exp.Star())).from_(self.dialect.table(f"{database}.{table}"))
         return int(self.query(self.dialect.render(q), caller).rows[0][0])
+
+    # Snapshots (trace burndown T.5): an engine whose tables are versioned (Iceberg, Delta)
+    # says which version a query reads, and can pin a query to it.
+    def snapshots(self, tables: Sequence[str], *, caller: Caller | None = None) -> Snapshots | None:
+        """The current snapshot behind each of ``tables``, read as ``caller``; None when
+        this engine has no table snapshots."""
+        return None
+
+    def pin(self, sql: str, snapshots: Snapshots) -> str:
+        """``sql`` with every table that has a snapshot fixed to it (``FOR VERSION AS OF``)."""
+        import sqlglot
+
+        tree = sqlglot.parse_one(sql, read=self.dialect.name)
+        for table in tree.find_all(exp.Table):
+            snapshot = snapshots.tables.get(table_name(table))
+            if snapshot is not None:
+                table.set("version", exp.Version(this="VERSION", kind="AS OF", expression=exp.Literal.number(snapshot)))
+        return tree.sql(dialect=self.dialect.name)
 
     def recent_queries(self, limit: int, *, caller: Caller | None = None) -> tuple[str, list[str]] | None:
         """Recent statements from the engine's query log, newest first, with the log's

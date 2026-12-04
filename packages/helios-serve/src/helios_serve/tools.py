@@ -490,6 +490,8 @@ def _run_query(caller: Caller | None, stores: Stores, *, metrics: list[str], dim
             if not access.allowed:
                 return error("data_authorization_denied", access.reason)
         observe(dialect=compiled.get("dialect"), identity_mode=engine.identity_mode)
+        if stores.traces is not None:
+            compiled["sql"] = _snapshot(stores, connection, engine, compiled["sql"], sorted(assets), caller)
         result = engine.query(compiled["sql"], caller, limit=safe_limit)
     except EngineAuthenticationError as exc:
         LOGGER.warning("the warehouse refused a query's credentials")
@@ -513,6 +515,28 @@ def _run_query(caller: Caller | None, stores: Stores, *, metrics: list[str], dim
     return {"sql": compiled["sql"], "dataset": compiled["dataset"], "joins": compiled["joins"],
             "data_source_ids": sorted({r.data_source_id for r in resources.values()}),
             "columns": list(result.columns), "rows": [list(row) for row in result.rows]}
+
+
+def _snapshot(stores: Stores, connection: str | None, engine, sql: str, tables: list[str],
+              caller: Caller | None) -> str:
+    """Record the snapshot behind each table a traced query reads, as the connection's
+    ``snapshots`` setting says, and with ``pin`` fix the query to them when every table
+    has its own (trace burndown T.5). Never fails the query: without snapshots it runs
+    as compiled."""
+    entry = stores.settings.connection(connection)
+    mode = entry.snapshots if entry is not None else "off"
+    if mode == "off":
+        return sql
+    try:
+        found = engine.snapshots(tables, caller=caller)
+        if found is None or not found.tables:
+            return sql
+        pinned = mode == "pin" and found.pinnable
+        observe(snapshots=dict(found.tables), snapshots_pinned=pinned)
+        return engine.pin(sql, found) if pinned else sql
+    except Exception as exc:  # noqa: BLE001 - snapshots are evidence, not a precondition
+        LOGGER.warning("could not read the snapshots behind a query: %s", type(exc).__name__)
+        return sql
 
 
 def _authentication_diagnosis(engine, exc: BaseException) -> dict[str, Any]:

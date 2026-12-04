@@ -1,4 +1,4 @@
-from .base import Engine, QueryResult
+from .base import Engine, QueryResult, Snapshots
 from .dialect import SqlDialect, dialect_for, dialect_named
 
 
@@ -13,4 +13,4 @@ def engine_for(connection) -> Engine:
     return plugin.from_connection(connection)
 
 
-__all__ = ["Engine", "QueryResult", "SqlDialect", "dialect_for", "dialect_named", "engine_for"]
+__all__ = ["Engine", "QueryResult", "Snapshots", "SqlDialect", "dialect_for", "dialect_named", "engine_for"]

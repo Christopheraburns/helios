@@ -90,10 +90,18 @@ class ConnectionSettings(_PluginSection):
     ``engine`` names an engine plugin (impala, duckdb, sqlalchemy, ...). ``identity``
     is whose identity a caller's query runs as: ``service`` (the connection's own
     credentials, the default), ``impersonate`` (the caller's username) or ``token``
-    (the caller's token). The engine refuses a mode it does not support."""
+    (the caller's token). The engine refuses a mode it does not support.
+
+    ``snapshots`` (trace burndown T.5) is what a traced query records of the data it
+    read: ``off``; ``record`` the snapshot of each table behind it (views resolved to
+    their tables), read just before the query; or ``pin`` the query to those snapshots
+    (``FOR VERSION AS OF``) when it names only snapshotted tables, so the traced SQL
+    re-runs on exactly the same data. Only engines with table snapshots honour it
+    (Trino on Iceberg); others record nothing."""
 
     engine: str
     identity: IdentityMode = IdentityMode.SERVICE
+    snapshots: Literal["off", "record", "pin"] = "off"
 
 
 class CatalogSettings(_PluginSection):

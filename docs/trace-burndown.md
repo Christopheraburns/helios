@@ -105,9 +105,17 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   question on a passed trace. Steps are numbered by start microsecond, so replicas interleave in
   order. Tests: `test_tracing.py` (22), `test_traces.py`, and the helios-mcp, helios-semantic and
   integration tests updated for the required question.)*
-- [ ] **T.5** Snapshot ids per table read. Spike first: read them from Iceberg's metadata tables
+- [x] **T.5** Snapshot ids per table read. Spike first: read them from Iceberg's metadata tables
   before the query, or pin the query to them (`FOR VERSION AS OF`), which makes the run
   reproducible by construction. Trino first; an engine without snapshots records none. — 1d
+  *(Done 2026-12-04, [ADR 0002](adr/0002-trace-snapshots.md): both, per connection
+  (`snapshots = "off" | "record" | "pin"`, default off; read only for traced queries).
+  `Engine.snapshots()` / `Engine.pin()` as an engine capability (None by default); Trino reads
+  Iceberg's `$history` as the caller and follows views to their tables. A query is pinned
+  (`FOR VERSION AS OF`) only when every table it names is versioned: views can't be pinned
+  through, so Horus (views) records. `ExecutionFingerprint.pinned`; `pins_data` only when pinned.
+  A failed lookup never fails the query. Tests: `test_trino_engine.py` (stub coordinator),
+  `test_tracing.py`. Still to check on a live Trino: `$history`, `FOR VERSION AS OF`, views.)*
 - [ ] **T.6** The SQL store (TD.8), through SQLAlchemy like the registry: `[trace] store =
   "sqlite"` (the file `<data_dir>/state/traces.db`) or a SQLAlchemy URL (PostgreSQL through the
   `postgres` extra). Tables `traces`, `trace_steps`, `trace_sql` (SQL text once per fingerprint)

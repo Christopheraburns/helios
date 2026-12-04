@@ -16,6 +16,7 @@ information_schema; Helios's own work (harvest, profile) runs as the service use
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationInfo, model_validator
@@ -23,7 +24,7 @@ from sqlglot import exp
 
 from .._optional import missing_extra
 from ..caller import Caller, IdentityError, IdentityMode, ImpersonationError
-from .base import Engine, QueryResult
+from .base import Engine, QueryResult, Snapshots
 
 try:
     import trino
@@ -124,6 +125,62 @@ class TrinoEngine(Engine):
         except Exception:  # noqa: BLE001 - statistics are optional
             pass
         return super().row_count(database, table, caller=caller)
+
+    def snapshots(self, tables: Sequence[str], *, caller: Caller | None = None) -> Snapshots:
+        """The current Iceberg snapshot of each table behind ``tables`` (a view is followed
+        to the tables its definition reads, three views deep), from each table's ``$history``
+        as ``caller``. A table that is not Iceberg, or that ``caller`` may not read, has no
+        snapshot. Pinnable only when every table named is itself an Iceberg table."""
+        found: dict[str, str] = {}
+        pinnable = True
+        for table in tables:
+            bases = self._base_tables(self._qualified(table), caller, depth=3)
+            if bases != [self._qualified(table)]:
+                pinnable = False                                  # a view: its tables can't be pinned through it
+            for base in bases:
+                snapshot = self._current_snapshot(base, caller)
+                if snapshot is None:
+                    pinnable = False
+                else:
+                    found[table if base == self._qualified(table) else base] = snapshot
+        return Snapshots(found, pinnable and bool(found))
+
+    def _qualified(self, table: str) -> str:
+        parts = table.split(".")
+        return table if len(parts) == 3 else f"{self.options.catalog}.{table}" if len(parts) == 2 else table
+
+    def _base_tables(self, table: str, caller: Caller | None, depth: int) -> list[str]:
+        catalog, schema, name = table.split(".")
+        q = (exp.select("view_definition").from_(f"{catalog}.information_schema.views")
+             .where(exp.and_(exp.column("table_schema").eq(exp.Literal.string(schema)),
+                             exp.column("table_name").eq(exp.Literal.string(name)))))
+        try:
+            rows = self.query(self.dialect.render(q), caller, limit=1).rows
+        except Exception:  # noqa: BLE001 - no views table here: treat it as a table
+            return [table]
+        if not rows or not rows[0][0] or depth == 0:
+            return [table]
+        import sqlglot
+
+        bases: list[str] = []
+        for read in sqlglot.parse_one(rows[0][0], read="trino").find_all(exp.Table):
+            ref = ".".join(p for p in (read.catalog or catalog, read.db or schema, read.name))
+            for base in self._base_tables(ref, caller, depth - 1):
+                if base not in bases:
+                    bases.append(base)
+        return bases
+
+    def _current_snapshot(self, table: str, caller: Caller | None) -> str | None:
+        catalog, schema, name = table.split(".")
+        history = exp.Table(this=exp.to_identifier(f"{name}$history", quoted=True),
+                            db=exp.to_identifier(schema, quoted=True), catalog=exp.to_identifier(catalog, quoted=True))
+        q = (exp.select("snapshot_id").from_(history)
+             .order_by(exp.Ordered(this=exp.column("made_current_at"), desc=True)).limit(1))
+        try:
+            rows = self.query(self.dialect.render(q), caller, limit=1).rows
+        except Exception:  # noqa: BLE001 - not an Iceberg table, or not readable
+            return None
+        return str(rows[0][0]) if rows and rows[0][0] is not None else None
 
     def recent_queries(self, limit: int, *, caller: Caller | None = None) -> tuple[str, list[str]]:
         """Finished queries the coordinator still remembers (system.runtime.queries)."""
