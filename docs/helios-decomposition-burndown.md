@@ -261,6 +261,10 @@ Found while a host built on Helios (first Horus, 2026-11-20). The rule for what 
 - [ ] **H.12** A reviewer can add elements, not only decide proposed ones: a metric, field role or glossary term the LLM didn't propose (`review.json` gains `added` per section, validated and published like the rest). Found reviewing Horus's first proposal (2026-11-20): obvious metrics such as distinct vessels (`COUNT(DISTINCT mmsi)`) and distinct aircraft weren't proposed, and the review could not add them. — 0.75d
 - [ ] **H.8** A model-review screen: semantic-model proposals (datasets, fields, joins, metrics) accepted, edited or rejected over `review.json` and preflight, as a component beside the ontology components, so a host's users can review their own extensions. — 2d *(Horus O15 and O16; the read-only viewer shows models but changes nothing.)*
 
+## Track T — Traces (own file)
+
+How a question became SQL, recorded by the libraries and served as a picture: [trace-burndown.md](trace-burndown.md) (designed 2026-12-04, ships as 0.4.0).
+
 ## Dropped from the original plan
 
 - `mcp_app(settings)` ASGI factory, `server/discover`, the JWT login path in helios-serve and its parity test (old 4.3–4.6): Daedalus serves shared MCP and verifies callers; helios-mcp is local-only.
