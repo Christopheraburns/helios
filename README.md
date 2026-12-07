@@ -2,9 +2,9 @@
 
 **Semantic models of your warehouse, and governed answers from them.**
 
-[![PyPI](https://img.shields.io/pypi/v/helios-semantic?label=helios-semantic)](https://pypi.org/project/helios-semantic/)
-[![Python](https://img.shields.io/pypi/pyversions/helios-semantic)](https://pypi.org/project/helios-semantic/)
-[![License](https://img.shields.io/pypi/l/helios-semantic)](https://pypi.org/project/helios-semantic/)
+[![PyPI](docs/images/badges/pypi.svg)](https://pypi.org/project/helios-semantic/)
+[![Python](docs/images/badges/python.svg)](https://pypi.org/project/helios-semantic/)
+[![License](docs/images/badges/license.svg)](https://pypi.org/project/helios-semantic/)
 
 [![Watch the Helios explainer (4½ minutes, narrated)](docs/images/helios-explainer-poster.png)](helios-explainer-narrated.mp4)
 

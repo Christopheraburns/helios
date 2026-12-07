@@ -205,7 +205,9 @@ Breaking changes are allowed (Helios is not yet in production at a customer); th
   still works. — 1.5d
 - [ ] **T.14** Docs and release: a tracing guide (what is recorded, never rows, the question
   modes, keys and rotation, retention is the deployer's, pin, the backends' layouts, OTel), the
-  README, and **0.4.0** with the breaking change (`question` required) in the changelog. — 1d
+  README, and **0.4.0** with the breaking change (`question` required) in the changelog. Refresh
+  the README badges after publishing (`docs/images/badges/*.svg` are saved copies of the shields.io
+  badges, because GitHub's image proxy times out on the live ones). — 1d
   *(Then: Horus pins 0.4.0 and reinstalls `~/daedalus-helios`; see Horus `docs/CROSS-REPO.md`.)*
 
 Total 14.75 days (T.7, 2 days, cut).
