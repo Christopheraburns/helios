@@ -6,6 +6,11 @@
 [![Python](https://img.shields.io/pypi/pyversions/helios-semantic)](https://pypi.org/project/helios-semantic/)
 [![License](https://img.shields.io/pypi/l/helios-semantic)](https://pypi.org/project/helios-semantic/)
 
+[![Watch the Helios explainer (4½ minutes, narrated)](docs/images/helios-explainer-poster.png)](helios-explainer-narrated.mp4)
+
+**▶ [Watch the explainer](helios-explainer-narrated.mp4)** (4½ minutes, narrated): why raw tables
+don't explain themselves, and what Helios does about it.
+
 ```sh
 pip install helios-semantic
 ```
