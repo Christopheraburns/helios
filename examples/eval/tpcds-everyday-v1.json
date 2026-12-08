@@ -1,0 +1,190 @@
+{
+ "id": "tpcds-everyday",
+ "version": "1.0.0",
+ "model_id": "tpcds",
+ "description": "Everyday-language questions for the full TPC-DS warehouse and the repository's TPC-DS model: the same metric asked in different words, one definition across three channels whose columns are named differently, business terms the schema doesn't use, and facts recorded at the time of sale. See README.md.",
+ "questions": [
+  {
+   "id": "E01",
+   "kind": "consistency",
+   "question": "How much did customers actually pay for their in-store purchases, in total?",
+   "reference_sql": "SELECT SUM(ss_net_paid) AS store_sales_revenue FROM tpcds.store_sales",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "store_sales_revenue"
+   ]
+  },
+  {
+   "id": "E02",
+   "kind": "consistency",
+   "question": "What were the stores' total net sales?",
+   "reference_sql": "SELECT SUM(ss_net_paid) AS store_sales_revenue FROM tpcds.store_sales",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "store_sales_revenue"
+   ]
+  },
+  {
+   "id": "E03",
+   "kind": "consistency",
+   "question": "How much money did the physical stores bring in?",
+   "reference_sql": "SELECT SUM(ss_net_paid) AS store_sales_revenue FROM tpcds.store_sales",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "store_sales_revenue"
+   ]
+  },
+  {
+   "id": "E04",
+   "kind": "channels",
+   "question": "What was catalog revenue?",
+   "reference_sql": "SELECT SUM(cs_net_paid) AS catalog_sales_revenue FROM tpcds.catalog_sales",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "catalog_sales_revenue"
+   ]
+  },
+  {
+   "id": "E05",
+   "kind": "channels",
+   "question": "What was web revenue?",
+   "reference_sql": "SELECT SUM(ws_net_paid) AS web_sales_revenue FROM tpcds.web_sales",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "web_sales_revenue"
+   ]
+  },
+  {
+   "id": "E06",
+   "kind": "channels",
+   "question": "What was the catalog profit margin?",
+   "reference_sql": "SELECT SUM(cs_net_profit) / SUM(cs_net_paid) AS catalog_sales_profit_margin FROM tpcds.catalog_sales",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "catalog_sales_profit_margin"
+   ]
+  },
+  {
+   "id": "E07",
+   "kind": "channels",
+   "question": "Show web revenue for each web site.",
+   "reference_sql": "SELECT web_name, SUM(ws_net_paid) AS web_sales_revenue FROM tpcds.web_sales JOIN tpcds.web_site ON ws_web_site_sk = web_site_sk GROUP BY web_name",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "web_sales_revenue"
+   ]
+  },
+  {
+   "id": "E08",
+   "kind": "vocabulary",
+   "question": "How much was given back as store credit on web returns?",
+   "reference_sql": "SELECT SUM(wr_account_credit) AS web_returns_store_credit FROM tpcds.web_returns",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "web_returns_store_credit"
+   ]
+  },
+  {
+   "id": "E09",
+   "kind": "vocabulary",
+   "question": "What was the total value of catalog returns?",
+   "reference_sql": "SELECT SUM(cr_return_amount) AS catalog_returns_amount FROM tpcds.catalog_returns",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "catalog_returns_amount"
+   ]
+  },
+  {
+   "id": "E10",
+   "kind": "vocabulary",
+   "question": "How much sales tax was collected on web sales?",
+   "reference_sql": "SELECT SUM(ws_ext_tax) AS web_sales_tax FROM tpcds.web_sales",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "web_sales_tax"
+   ]
+  },
+  {
+   "id": "E11",
+   "kind": "point-of-sale",
+   "question": "Which customer states generate the most store revenue?",
+   "reference_sql": "SELECT ca_state, SUM(ss_net_paid) AS store_sales_revenue FROM tpcds.store_sales JOIN tpcds.customer_address ON ss_addr_sk = ca_address_sk GROUP BY ca_state",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "store_sales_revenue"
+   ]
+  },
+  {
+   "id": "E12",
+   "kind": "point-of-sale",
+   "question": "How much did store customers save with coupons, by gender?",
+   "reference_sql": "SELECT cd_gender, SUM(ss_coupon_amt) AS store_sales_coupon_amount FROM tpcds.store_sales JOIN tpcds.customer_demographics ON ss_cdemo_sk = cd_demo_sk GROUP BY cd_gender",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "store_sales_coupon_amount"
+   ]
+  },
+  {
+   "id": "E13",
+   "kind": "point-of-sale",
+   "question": "Show store revenue by the customer household's income band, using the upper bound of each band.",
+   "reference_sql": "SELECT ib_upper_bound, SUM(ss_net_paid) AS store_sales_revenue FROM tpcds.store_sales JOIN tpcds.household_demographics ON ss_hdemo_sk = hd_demo_sk JOIN tpcds.income_band ON hd_income_band_sk = ib_income_band_sk GROUP BY ib_upper_bound",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "store_sales_revenue"
+   ]
+  },
+  {
+   "id": "E14",
+   "kind": "returns",
+   "question": "Which return reasons cost the stores the most in net loss in 2001?",
+   "reference_sql": "SELECT r_reason_desc, SUM(sr_net_loss) AS store_returns_net_loss FROM tpcds.store_returns JOIN tpcds.reason ON sr_reason_sk = r_reason_sk JOIN tpcds.date_dim ON sr_returned_date_sk = d_date_sk WHERE d_year = 2001 GROUP BY r_reason_desc",
+   "minimum_tools": [
+    "search_semantics",
+    "run_query"
+   ],
+   "grounding": [
+    "store_returns_net_loss"
+   ]
+  }
+ ]
+}
